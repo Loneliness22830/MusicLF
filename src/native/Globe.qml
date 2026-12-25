@@ -7,9 +7,8 @@ Item {
     property real cx: width / 2
     property real cy: height / 2
     property real radius: 300
-    property bool scene: false       // лише тло (екран PIN): поволі обертається, без мітки, мишки й збереження вигляду
-    property bool flat: !scene && App.pref("globe_flat", false)
-    property bool day: !scene && App.pref("globe_day", false)
+    property bool flat: App.pref("globe_flat", false)
+    property bool day: App.pref("globe_day", false)
     property bool still: !Theme.motion
     property real lon: -72
     property real lat: 7
@@ -81,7 +80,6 @@ Item {
             if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; lag = av > 62 ? lag + 1 : Math.min(lag, 0)
                 if (lag >= 2 && !backend.keepQuality) { lag = 0; if (g.quality > .5) g.quality = Math.max(.5, g.quality * .78); else g.still = true } } }
             last = now; g.t += dt / 1000
-            if (g.scene) { g.lon += dt * .0011; return }
             if (drag.pressed) { idle = now; return }
             if (Math.abs(g.vx) > .002) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0
@@ -91,19 +89,19 @@ Item {
 
     // мітка
     Item {
-        visible: !g.scene; x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 ? 1 : 0
+        x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
         readonly property real s: g.radius * .217
         Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Qt.rgba(.59, .78, 1, .10); border.color: Qt.rgba(.59, .78, 1, .75); border.width: 1.5 }
         Rectangle { id: ping; anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: "transparent"; border.color: Qt.rgba(.59, .78, 1, .55); border.width: 1; opacity: 0
-            ParallelAnimation { running: Theme.motion && g.pinSeen && !g.scene; loops: Animation.Infinite; NumberAnimation { target: ping; property: "scale"; from: 1; to: 1.9; duration: 3600; easing.type: Easing.OutQuad } NumberAnimation { target: ping; property: "opacity"; from: .8; to: 0; duration: 3600 } } }
+            ParallelAnimation { running: Theme.motion && g.pinSeen; loops: Animation.Infinite; NumberAnimation { target: ping; property: "scale"; from: 1; to: 1.9; duration: 3600; easing.type: Easing.OutQuad } NumberAnimation { target: ping; property: "opacity"; from: .8; to: 0; duration: 3600 } } }
         Rectangle { anchors.centerIn: parent; width: parent.s * .5; height: width; radius: width / 2; color: Qt.rgba(.75, .87, 1, .22) }
         Rectangle { anchors.centerIn: parent; width: parent.s * .27; height: width; radius: width / 2; color: "#fff" }
     }
 
     MouseArea {
         id: drag
-        anchors.fill: parent; enabled: !g.scene; visible: !g.scene; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        anchors.fill: parent; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property real x0; property real y0; property real lon0; property real lat0; property real at
         onPressed: e => { x0 = e.x; y0 = e.y; lon0 = g.lon; lat0 = g.lat; at = Date.now(); g.vx = 0 }
         onPositionChanged: e => { const k = g.flat ? 180 / (1.3 * g.radius) : 57.3 / g.radius, now = Date.now(), nl = lon0 - (e.x - x0) * k

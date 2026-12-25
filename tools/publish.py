@@ -38,6 +38,7 @@ def main():
     a.add_argument("app", type=Path)
     a.add_argument("key", type=Path)
     a.add_argument("--needs", nargs="*", default=[], help="модулі, без яких версія не працює (їх додає лише новий інсталятор)")
+    a.add_argument("--instead", nargs="*", default=[], help="версії, зміни яких замінила ця (їхні пункти більше не показуються)")
     a = a.parse_args()
     updater = (a.app / "updater.py").read_text(encoding="utf-8")
     pattern = "".join(re.findall(r'r"([^"]*)"', updater[updater.index("NAME_RE"):updater.index("PROTECTED")]))
@@ -66,7 +67,7 @@ def main():
         f.unlink()
 
     data = json.dumps({"version": version, "file": name, "size": len(blob), "sha256": hashlib.sha256(blob).hexdigest(), "needs": a.needs,
-                       "news": ([{"v": version, "items": items}] + [n for n in old["news"] if n["v"] != version])[:40]}, ensure_ascii=False)
+                       "news": ([{"v": version, "items": items}] + [n for n in old["news"] if n["v"] not in {version, *a.instead}])[:40]}, ensure_ascii=False)
     sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(a.key)], input=data.encode("utf-8"), capture_output=True, check=True).stdout
     feed.write_text(json.dumps({"data": data, "sig": base64.b64encode(sig).decode()}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
