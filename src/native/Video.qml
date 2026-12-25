@@ -1,0 +1,41 @@
+import QtQuick
+import QtMultimedia
+
+// Перегляд відео поста: грає сам файл, без перетворень
+Item {
+    id: v
+    property string url
+    property string poster
+    Component.onCompleted: { mp.source = backend.play(v.url); mp.play() }
+    Connections { target: App; function onPlaySong() { mp.pause() } function onPauseVideos() { mp.pause() } }
+    MediaPlayer {
+        id: mp
+        videoOutput: out
+        onPlayingChanged: if (playing) App.hush()
+        audioOutput: AudioOutput { id: ao; volume: App.vol }
+        onErrorOccurred: (e, text) => { App.toast("Відео не відкривається тут — відкрий папку поста", "error") }
+        onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) { position = 0 }
+    }
+    VideoOutput { id: out; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
+    HoverHandler { id: hov }
+    TapHandler { onTapped: mp.playing ? mp.pause() : mp.play() }
+    Rectangle {
+        anchors.centerIn: parent; width: 54; height: 54; radius: 27; color: Qt.rgba(0, 0, 0, .55); visible: !mp.playing
+        Icon { anchors.centerIn: parent; name: "play"; color: "#fff"; size: 26 }
+    }
+    Rectangle {
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 58; opacity: hov.hovered || !mp.playing ? 1 : 0
+        gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .8) } }
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Txt { x: 12; y: 30; text: App.dur(mp.position / 1000) + " / " + App.dur(mp.duration / 1000); color: "#fff"; font.pixelSize: 12 }
+        Icon { anchors { right: parent.right; rightMargin: 12 } y: 29; name: ao.muted ? "mute" : "volume"; size: 18; color: "#fff"; TapHandler { onTapped: ao.muted = !ao.muted } }
+        Rectangle {
+            id: line
+            x: 12; y: 20; width: parent.width - 24; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, .28)
+            Rectangle { height: 4; radius: 2; color: Theme.accent; width: mp.duration ? parent.width * mp.position / mp.duration : 0 }
+            MouseArea { anchors { fill: parent; topMargin: -9; bottomMargin: -7 } cursorShape: Qt.PointingHandCursor
+                function to(x) { mp.position = Math.max(0, Math.min(1, x / width)) * mp.duration }
+                onPressed: e => to(e.x); onPositionChanged: e => to(e.x) }
+        }
+    }
+}

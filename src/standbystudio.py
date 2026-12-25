@@ -1,0 +1,193 @@
+"""Екран очікування: диспетчерська з глобусом. Тут — лише дані (усе справжнє: черга, відкладені в Telegram,
+архів, перегляди, підписники) і показ вікна; сам вигляд — у standbystudio_ui.py, карта Землі — у globe_data.py."""
+import time
+from datetime import timedelta
+
+REFRESH_KEY = "sbx_refresh"
+KIOSK_KEY = "sbx_kiosk"
+_HEAVY = {"at": 0.0, "n": -1, "data": None}  # підрахунок за всім архівом — не частіше разу на хвилину
+HEAVY_TTL = 60
+DAY_PARTS = (("Ранок", 5, 12), ("День", 12, 17), ("Вечір", 17, 23), ("Ніч", 23, 29))
+
+
+def _trend(now_, before):
+    """Зміна у відсотках або None, якщо порівнювати ні з чим."""
+    return round((now_ - before) / before * 100) if before else None
+
+
+def _heavy(now):
+    """Перегляди, порівняння з минулими періодами, пора доби — за всім архівом."""
+    import insights
+    import stats
+
+    posts = stats.published_posts()
+    if _HEAVY["data"] and _HEAVY["n"] == len(posts) and time.monotonic() - _HEAVY["at"] < HEAVY_TTL:
+        return _HEAVY["data"]
+    seen = [(p["dt"], insights.views_of(p["folder"])) for p in posts]
+    has_views = any(v for _, v in seen)
+
+    def total(days, back=0):
+        lo, hi = now - timedelta(days=days * (back + 1)), now - timedelta(days=days * back)
+        return sum((v or 0) if has_views else 1 for d, v in seen if lo <= d < hi)
+
+    def count(days, back=0):
+        lo, hi = now - timedelta(days=days * (back + 1)), now - timedelta(days=days * back)
+        return sum(1 for d, _ in seen if lo <= d < hi)
+
+    def spark(days, points):
+        step = days / points
+        out = [0] * points
+        for d, v in seen:
+            age = (now - d).total_seconds() / 86400
+            if 0 <= age < days:
+                out[points - 1 - int(age / step)] += (v or 0) if has_views else 1
+        return out
+
+    periods = {"7": [total(7), spark(7, 7)], "30": [total(30), spark(30, 15)], "365": [total(365), spark(365, 12)]}
+    recent = [(d, v) for d, v in seen if d >= now - timedelta(days=90)]
+    parts = []
+    for name, a, b in DAY_PARTS:
+        mine = [v for d, v in recent if a <= d.hour < b or a <= d.hour + 24 < b]
+        got = [v for v in mine if v is not None]
+        parts.append({"name": name, "pct": round(len(mine) / len(recent) * 100, 1) if recent else 0, "n": len(mine),
+                      "avg": round(sum(got) / len(got)) if got else None})
+    if any(p["n"] and p["avg"] is None for p in parts):  # перегляди є не для всіх — тоді скрізь кількість постів
+        for p in parts:
+            p["avg"] = None
+    first = min((d for d, _ in seen), default=None)
+    data = {
+        "has_views": has_views, "periods": periods, "parts": parts,
+        "month": {"n": count(30), "prev": count(30, 1), "d": _trend(count(30), count(30, 1))},
+        "year": {"n": count(365), "prev": count(365, 1), "d": _trend(count(365), count(365, 1))},
+        "first": f"{first:%d.%m.%Y}" if first else "",
+    }
+    _HEAVY.update(at=time.monotonic(), n=len(posts), data=data)
+    return data
+
+
+def _status(S, d):
+    from scheduler import is_running, other_instance
+
+    bad = len(d["errors"]) + d["overdue"]
+    if bad:
+        return {"k": "bad", "t": f"Увага: {bad}", "tip": "Є пости, що не вийшли вчасно або з помилкою — відкрий Чергу"}
+    if S.get("paused"):
+        return {"k": "warn", "t": "Пауза", "tip": "Публікацію з черги зупинено. Відкладені в Telegram вийдуть самі"}
+    if is_running():
+        return {"k": "ok", "t": "Працює", "tip": "Планувальник працює, пости виходять за розкладом"}
+    if other_instance():
+        return {"k": "warn", "t": "Інша копія", "tip": "Пости публікує інша відкрита копія програми"}
+    return {"k": "bad", "t": "Вимкнено", "tip": "Планувальник не працює"}
+
+
+def _when(dt, now):
+    days = (dt.date() - now.date()).days
+    day = "сьогодні" if days == 0 else "завтра" if days == 1 else f"{dt:%d.%m}"
+    return f"{day} о {dt:%H:%M}"
+
+
+def _title(folder):
+    import stats
+
+    info = stats.describe(folder)
+    songs = [t for t in info["songs"] if ".tmp" not in t]  # тимчасовий файл обробки — не пісня
+    if songs:
+        name = songs[0]
+        for sep in (" — ", " - "):  # «Music L.F. — …» у кожному рядку лише забирає місце
+            if name.startswith("Music L.F." + sep):
+                name = name[len("Music L.F." + sep):]
+        return name + (f" +{len(songs) - 1}" if len(songs) > 1 else "")
+    return "Відео" if info["video"] else "Пост"
+
+
+def state():
+    import appsettings as A
+    import insights
+    import stats
+
+    S = A.load()
+    d = stats.collect()
+    now = d["now"]
+    h = _heavy(now)
+    up = d["upcoming"]
+    ahead = [u for u in up if u["dt"] >= now - timedelta(minutes=1)] or up
+    nxt = ahead[0] if ahead else None
+    left_today = sum(1 for u in up if u["dt"].date() == now.date() and u["dt"] > now)
+    planned_days = {u["dt"].date() for u in up if now.date() < u["dt"].date() <= now.date() + timedelta(days=7)}
+    subs = insights.subs_series(A.load_state())[-30:]
+    if len(subs) > 1:
+        area = {"title": "Підписники", "value": subs[-1][1], "pts": [v for _, v in subs], "d": _trend(subs[-1][1], subs[0][1]),
+                "diff": subs[-1][1] - subs[0][1], "tip": f"За {len(subs)} дн.", "days": [f"{x[8:10]}.{x[5:7]}" for x, _ in subs]}
+    else:
+        pts = [n for _, n in d["per_day"]]
+        area = {"title": "Пости за 14 днів", "value": sum(pts), "pts": pts, "d": _trend(sum(pts[7:]), sum(pts[:7])),
+                "diff": sum(pts[7:]) - sum(pts[:7]), "tip": "Цей тиждень проти минулого", "days": [f"{x:%d.%m}" for x, _ in d["per_day"]]}
+    return {
+        "ok": True, "now": int(now.timestamp() * 1000), "status": _status(S, d), "h": h, "area": area,
+        "tg": d["tg_count"], "queue": d["queue_count"], "no_time": d["no_time"], "total": d["total"],
+        "today": d["today"], "today_all": d["today"] + left_today, "week_days": len(planned_days),
+        "next": {"ts": int(nxt["dt"].timestamp() * 1000), "title": _title(nxt["folder"]), "when": _when(nxt["dt"], now),
+                 "via": nxt["via"]} if nxt else None,
+        "ready": sum(1 for u in up if u["dt"] > now), "all": d["queue_count"] + d["tg_count"],
+        "up": [{"id": u["folder"].name, "title": _title(u["folder"]), "when": _when(u["dt"], now), "via": u["via"]} for u in ahead[:40]],
+    }
+
+
+def handle(data):
+    op = data.get("op")
+    if op == "assets":
+        import globe_data
+
+        return {"ok": True, **globe_data.assets()}
+    return state()
+
+
+def register():
+    import audioserve
+
+    audioserve.on_json("sb", handle)
+
+
+def render(S, pages, back, channel="", on_kiosk=None, kiosk=False):
+    """pages — [(ключ, назва)] пунктів меню; back — назва сторінки, куди веде «←»."""
+    import html
+    import json
+
+    import streamlit as st
+    import streamlit.components.v1 as components
+
+    import audioserve
+    import globe_data
+    import playerbar
+    import space_style
+    import standbystudio_ui
+    import ui
+
+    register()
+    try:
+        import lan
+
+        lan_on = lan.is_open(st.get_option("server.address")) and bool(S.get("lan_access"))
+    except Exception:
+        lan_on = False
+    port = audioserve.ensure(lan=lan_on)
+    pal = playerbar.palette(S)
+    if S.get("ui_style", "space") != "space" or S.get("mode") != "dark":  # сам екран завжди темний, як космос
+        dark = space_style.tokens({"mode": "dark"})
+        pal.update(text=dark["text"], muted=dark["muted"], line=dark["line"], fill=dark["card2"], bg=dark["card"])
+    conf = {
+        "port": int(port), "key": audioserve.KEY, "pages": [[k, n] for k, n in pages], "back": back,
+        "name": str(S.get("tag_artist") or "Music L.F.")[:22], "chan": str(channel or ""), "logo": ui.logo_uri(),
+        "still": bool(S.get("lite_mode")) or not S.get("ui_motion", True), "refresh": REFRESH_KEY, "kiosk": KIOSK_KEY,
+        "is_kiosk": bool(kiosk),
+    }
+    body = (standbystudio_ui.PAGE.replace("__FONT__", globe_data.font_css())
+            .replace("__VARS__", "".join(f"--{k}: {html.escape(str(v))};" for k, v in pal.items()))
+            .replace("__CONF__", json.dumps(conf, ensure_ascii=False).replace("</", "<\\/")))
+    components.html(body, height=820, scrolling=False)
+    st.markdown(standbystudio_ui.HOST_CSS + '<div class="css-only"></div>', unsafe_allow_html=True)
+    if S.get("ui_style", "space") == "space" and S.get("mode") != "dark":
+        st.markdown(standbystudio_ui.DARK_RAIL_CSS + '<div class="css-only"></div>', unsafe_allow_html=True)
+    with st.container(key="sbx_box"):
+        st.button("refresh", key=REFRESH_KEY)
+        st.button("kiosk", key=KIOSK_KEY, on_click=on_kiosk)

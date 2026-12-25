@@ -1,0 +1,10 @@
+PySide6_Essentials==6.12.1
+PySide6_Addons==6.12.1
+pyinstaller==6.22.3
+pillow
+mutagen
+telethon
+cryptg
+hachoir
+certifi
+numpy

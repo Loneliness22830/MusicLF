@@ -1,0 +1,533 @@
+"""Міст між вікном (QML) і логікою програми. Кожен запит іде у фоновому потоці, вікно не завмирає."""
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
+
+from applog import get_logger
+from poster import BASE
+
+log = get_logger()
+PREFS = BASE / "native_ui.json"
+PLAY = Path(tempfile.gettempdir()) / "musiclf_play"
+READY = ("today", "new", "batch", "files", "queue", "player", "ads", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
+START = time.time()
+_FILE = re.compile(r"^/f/([\w-]{8,40})/\w+$")
+
+
+def local(path):
+    return QUrl.fromLocalFile(str(path)).toString()
+
+
+def _urls(x):
+    """Логіка віддає файли як «/f/токен/mp3» (для браузера) — тут потрібні просто шляхи."""
+    if isinstance(x, dict):
+        return {k: _urls(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_urls(v) for v in x]
+    if isinstance(x, str) and x.startswith("/f/"):
+        import audioserve
+
+        m = _FILE.match(x.split("?")[0])
+        path = audioserve._FILES.get(m.group(1)) if m else None
+        return local(path) if path else ""
+    return x
+
+
+def theme():
+    import appsettings as A
+    import space_style
+
+    import palette
+
+    S = A.load()
+    win = None
+    if S.get("mode_follow"):
+        from theme import windows_mode
+
+        win = windows_mode()
+    S = dict(S, mode=palette.shown_mode(S, datetime.now(), win))
+    t = space_style.tokens(S)
+    out = {k: t[k] for k in ("bg", "side", "card", "field", "text", "text2", "muted", "faint", "accent", "link", "sel", "ico")}
+    out.update(fill=t["card2"], line=_hex(t["line"]), line2=_hex(t["line2"]), mode=S.get("mode", "dark"),
+               motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"))
+    if S.get("tg_own_accent"):
+        out["accent"] = palette.effective_accent(S)
+        out["link"] = _mix(out["accent"], "#ffffff" if S["mode"] == "dark" else "#000000", 0.4 if S["mode"] == "dark" else 0.12)
+    return out
+
+
+def _mix(a, b, k):
+    x, y = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
+    return "#" + "".join(f"{round(p + (q - p) * k):02x}" for p, q in zip(x, y))
+
+
+def _hex(c):
+    """rgba(130, 160, 215, .16) -> #AARRGGBB (так кольори розуміє вікно)."""
+    m = re.fullmatch(r"rgba\((\d+), (\d+), (\d+), ([\d.]+)\)", c)
+    if not m:
+        return c
+    r, g, b = (int(m.group(i)) for i in (1, 2, 3))
+    return f"#{round(float(m.group(4)) * 255):02x}{r:02x}{g:02x}{b:02x}"
+
+
+def info():
+    import appsettings as A
+    import botconfig
+
+    S = A.load()
+    keys = [k for k in S["menu_order"] if k not in S["hidden_pages"] and k in A.PAGES]
+    logo = BASE / "logo.png"
+    import whatsnew
+
+    news = [t for _, t in whatsnew.ITEMS] if str(S.get("seen_changes") or "") < whatsnew.VERSION else []
+    import onboarding
+    import online
+
+    return {"news": news, "upd": online.brief(), "setup": onboarding.needed(), "pages": [{"key": k, "name": A.page_name(k)} for k in keys], "pin": bool(S.get("pin_hash")) and not _PIN["open"],
+            "name": str(S.get("tag_artist") or "Music L.F.")[:22], "chan": str(botconfig.channel() or ""),
+            "logo": local(logo) if logo.exists() else "", "base": BASE.as_posix(),
+            "start": S.get("start_page") if S.get("start_page") in READY else "standby", "memory": bool(S.get("ui_memory", True)), "times": list(S.get("default_times") or [])}
+
+
+# ---------------------------------------------------------------------
+#  Дії самого вікна: стан системи в меню, пауза, PIN
+# ---------------------------------------------------------------------
+_PIN = {"n": 0, "wait": 0.0, "open": False}
+
+
+def _pin(data):
+    import appsettings as A
+    import secretbox
+
+    left = _PIN["wait"] - time.time()
+    if left > 0:
+        return {"ok": True, "open": False, "wait": int(left) + 1, "text": f"Забагато спроб. Зачекай {int(left) + 1} с"}
+    if secretbox.pin_ok(str(data.get("pin") or ""), A.load().get("pin_hash")):
+        _PIN.update(n=0, open=True)
+        return {"ok": True, "open": True}
+    _PIN["n"] += 1
+    if _PIN["n"] >= 5:
+        _PIN.update(n=0, wait=time.time() + 60)
+        return {"ok": True, "open": False, "wait": 60, "text": "Забагато спроб. Зачекай 60 с"}
+    n = 5 - _PIN["n"]
+    return {"ok": True, "open": False, "text": f"PIN не той. Лишилось спроб: {n}"}
+
+
+def _ago(seconds):
+    m = int(seconds // 60)
+    d, h, m = m // 1440, m // 60 % 24, m % 60
+    return f"{d} дн. {h} год" if d else f"{h} год {m} хв" if h else f"{m} хв" if m else "менше хвилини"
+
+
+def rail():
+    import ads
+    import applog
+    import appsettings as A
+    import scheduler
+    import tg_schedule
+    from poster import list_queue
+
+    S, now = A.load(), datetime.now()
+    q = list_queue()
+    tg = tg_schedule.list_scheduled()
+    if S["paused"]:
+        plan = ("пауза до кінця дня" if S["paused_until"] else "на паузі", "warn")
+    elif scheduler.is_running():
+        plan = ("працює", "good")
+    elif scheduler.other_instance():
+        plan = ("у старій програмі", "warn")
+    elif time.time() - START < 20:
+        plan = ("запускається", "")
+    else:
+        plan = ("вимкнено", "bad")
+    rows = [["Планувальник", *plan], ["У черзі", len(q), ""]]
+    when = [d for f in q for d in [scheduler.get_schedule(f)] if d] + [d for _, d, _ in tg if d and d >= now]
+    if when:
+        d = min(when)
+        days = (d.date() - now.date()).days
+        name = "сьогодні" if days == 0 else "завтра" if days == 1 else f"{d:%d.%m}"
+        rows.append(["Далі", f"{name} о {d:%H:%M}", "bad" if d < now else ""])
+    if tg:
+        rows.append(["У Telegram", len(tg), ""])
+    bad_ads, wait_ads = len(ads.attention()), len(ads.upcoming())
+    if bad_ads:
+        rows.append(["Реклама не вийшла", bad_ads, "bad"])
+    rows.append(["Програма працює", _ago(time.time() - START), ""])
+    return {"ok": True, "rows": rows, "paused": bool(S["paused"]),
+            "counts": {"queue": len(q) + len(tg), "ads": wait_ads},
+            "bad": {"queue": any(scheduler.get_error(f) for f in q), "ads": bool(bad_ads)},
+            "events": [list(e) for e in applog.today_events(4)]}
+
+
+def _app(data):
+    op = data.get("op")
+    if op == "pin":
+        return _pin(data)
+    if op == "pause_today":
+        import scheduler
+
+        scheduler.pause_today()
+    elif op == "news_seen":
+        import appsettings as A
+        import whatsnew
+
+        A.put(seen_changes=whatsnew.VERSION)
+        return {"ok": True}
+    elif op == "resume":
+        import appsettings as A
+
+        A.put(paused=False, paused_until="")
+    return rail()
+
+
+def _service(name):
+    if name == "app":
+        return _app
+    if name == "sb":
+        import standbystudio
+
+        def state(data):
+            out = standbystudio.handle(data)
+            if (out.get("status") or {}).get("t") == "Вимкнено" and time.time() - START < 20:
+                out["status"] = {"k": "ok", "t": "Запуск", "tip": "Програма щойно відкрилась"}
+            return out
+
+        return state
+    if name == "qs":
+        import queuestudio
+        import tg_schedule
+
+        queuestudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+        return queuestudio.handle
+    if name == "td":
+        import queuestudio
+        import tg_schedule
+        import todaystudio
+
+        queuestudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+        return todaystudio.handle
+    if name == "bs":
+        import batchstudio
+        import tg_schedule
+
+        batchstudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+        return batchstudio.handle
+    if name == "fv":
+        import filesview
+
+        return filesview.handle
+    if name == "pl":
+        import playerstudio
+
+        return playerstudio.handle
+    if name == "hs":
+        import historystudio
+        import tg_schedule
+
+        historystudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+        return historystudio.handle
+    if name == "as":
+        import adstudio
+        import tg_schedule
+
+        adstudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+
+        def ads_(data):
+            if data.get("op") == "photo":  # картинка — обраний, перетягнутий чи вставлений файл
+                paths = data.get("paths") or [u.toLocalFile() for u in map(QUrl, data.get("urls") or []) if u.isLocalFile()]
+                p = Path(paths[0]) if paths else None
+                if p is None or not p.is_file() or p.stat().st_size > 60 * 1024 ** 2:
+                    return {"ok": False, "msg": "Картинку не додано: файл не відкрився або завеликий."}
+                data = {"op": "photo", "data": base64.b64encode(p.read_bytes()).decode()}
+            return adstudio.handle(data)
+
+        return ads_
+    if name == "ob":
+        import onboarding
+
+        return onboarding.handle
+    if name == "up":
+        import online
+
+        return online.handle
+    if name == "ss":
+        import settingsstudio
+
+        settingsstudio.CTX["native"] = True
+
+        def settings(data):
+            paths = data.pop("paths", None)
+            if paths:  # картинка, архів оновлення чи копія — обраний файл
+                p = Path(paths[0])
+                if not p.is_file() or p.stat().st_size > 120 * 1024 ** 2:
+                    return {"ok": False, "msg": "Файл не відкрився або завеликий."}
+                data["data"] = base64.b64encode(p.read_bytes()).decode()
+            r = settingsstudio.handle(data)
+            if r.get("pin_ok"):  # PIN щойно поставив сам господар — вікно не замикаємо
+                _PIN["open"] = True
+            return r
+
+        return settings
+    if name == "np":
+        import newstudio
+
+        def new(data):
+            if data.get("urls"):  # перетягнуті файли приходять адресами file:///…
+                data["paths"] = [u.toLocalFile() for u in map(QUrl, data.pop("urls")) if u.isLocalFile()]
+            return newstudio.handle(data)
+
+        return new
+    raise KeyError(name)
+
+
+class _Job(QRunnable):
+    def __init__(self, bridge, rid, name, payload):
+        super().__init__()
+        self.args = bridge, rid, name, payload
+
+    def run(self):
+        bridge, rid, name, payload = self.args
+        data = {}
+        try:
+            data = json.loads(payload)
+            if _locked() and data.get("op") != "pin":
+                out = {"ok": False}
+            else:
+                out = _urls(_service(name)(data))
+                if (name == "ss" and data.get("op") in ("set", "reset", "act")) or (name == "ob" and data.get("op") in ("use", "finish", "channel")) or (name == "up" and data.get("op") in ("check", "later")):
+                    bridge.lookAsked.emit()  # колір, тема, меню могли змінитись
+        except Exception as e:
+            log.warning("Вікно: дія «%s» не вдалася — %s", data.get("op"), e)
+            traceback.print_exc()
+            out = {"ok": False, "msg": f"Не вдалося: {e}"}
+        try:
+            bridge.answer.emit(rid, json.dumps(out, ensure_ascii=False, default=str))
+        except RuntimeError:
+            pass  # програма саме закривається
+
+
+def _locked():
+    import appsettings as A
+
+    return bool(A.load().get("pin_hash")) and not _PIN["open"]
+
+
+class Bridge(QObject):
+    answer = Signal(str, str)
+    shownChanged = Signal()
+    themeChanged = Signal()
+    infoChanged = Signal()
+    openPage = Signal(str)
+    hideAsked = Signal()
+    quitAsked = Signal()
+    notice = Signal(str, str)
+    engineReady = Signal()
+    filesPicked = Signal(str)
+    lookAsked = Signal()
+    restartAsked = Signal()
+    updateFound = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self._shown, self._theme, self._info = True, theme(), info()
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(3)
+        self._pool.setExpiryTimeout(20000)
+        self._lock = threading.Lock()
+        self.lookAsked.connect(self.relook, Qt.ConnectionType.QueuedConnection)
+        try:
+            self._prefs = json.loads(PREFS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self._prefs = {}
+
+    def busy(self):
+        """Чи довго триває якась дія з вікна (створення поста, відправка) — короткі запити не рахуються."""
+        for _ in range(4):
+            if not self._pool.activeThreadCount():
+                return False
+            time.sleep(0.12)
+        return True
+
+    @Slot()
+    def relook(self):
+        """Перечитати кольори й меню (після налаштувань і раз на хвилину — тема може мінятись сама)."""
+        t, i = theme(), info()
+        if t != self._theme:
+            self._theme = t
+            self.themeChanged.emit()
+        if i != self._info:
+            self._info = i
+            self.infoChanged.emit()
+
+    @Property(bool, constant=True)
+    def keepQuality(self):
+        return bool(os.environ.get("MLF_KEEPQ"))
+
+    @Property("QVariant", notify=themeChanged)
+    def theme(self):
+        return self._theme
+
+    @Property("QVariant", notify=infoChanged)
+    def info(self):
+        return self._info
+
+    def _get_shown(self):
+        return self._shown
+
+    def set_shown(self, v):
+        if v != self._shown:
+            self._shown = v
+            self.shownChanged.emit()
+
+    shown = Property(bool, _get_shown, notify=shownChanged)
+
+    @Slot(str, str, str)
+    def call(self, rid, name, payload):
+        self._pool.start(_Job(self, rid, name, payload))
+
+    @Slot(result=str)
+    def pasteText(self):
+        """Текст із буфера — для кнопки «Вставити» біля токена."""
+        from PySide6.QtGui import QGuiApplication
+
+        return QGuiApplication.clipboard().text().strip()[:200]
+
+    @Slot(str)
+    def pickColor(self, start):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+
+        d = QColorDialog(QColor(start))
+        d.setWindowTitle("Свій колір")
+        d.colorSelected.connect(lambda c: self.filesPicked.emit(json.dumps([c.name()])))
+        d.finished.connect(lambda _: (d.deleteLater(), setattr(self, "_dlg", None)))
+        self._dlg = d
+        d.open()
+
+    @Slot()
+    def restart(self):
+        self.restartAsked.emit()
+
+    @Slot(str)
+    def copy(self, text):
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(text)
+
+    @Slot(str)
+    def web(self, url):
+        """Посилання — у браузері чи Telegram (лише https:// і tg://)."""
+        if re.match(r"(https://|tg://)", url or ""):
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl(url))
+
+    @Slot(str, result=str)
+    def play(self, url):
+        """Пісня чи відео для програвача — копія в тимчасовій папці: відкритий файл Windows не дає ні перейменувати,
+        ні видалити, а пост із ним може саме виходити в канал. Великі відео граємо напряму."""
+        src = Path(QUrl(url).toLocalFile()).resolve()
+        if not src.is_file() or BASE.resolve() not in src.parents:
+            return ""
+        try:
+            st = src.stat()
+            if st.st_size > 80 * 1024 ** 2:
+                return local(src)
+            PLAY.mkdir(exist_ok=True)
+            dest = PLAY / f"{hashlib.md5(f'{src}|{st.st_mtime_ns}|{st.st_size}'.encode()).hexdigest()[:16]}{src.suffix.lower()}"
+            if not dest.exists():
+                for old in sorted(PLAY.iterdir(), key=lambda p: p.stat().st_mtime)[:-7]:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass  # саме грає
+                shutil.copyfile(src, dest)
+            return local(dest)
+        except OSError:
+            return local(src)
+
+    @Slot(str, result=str)
+    def file(self, path):
+        """Шлях до відео поста -> адреса для програвача (лише файли з папки програми)."""
+        p = Path(path).resolve()
+        return local(p) if p.is_file() and BASE.resolve() in p.parents else ""
+
+    @Slot(result=str)
+    def clipPhoto(self):
+        """Картинка з буфера обміну (скриншот, «Копіювати зображення») -> тимчасовий файл або порожньо."""
+        from PySide6.QtGui import QGuiApplication
+
+        clip = QGuiApplication.clipboard()
+        img = clip.image()
+        if clip.mimeData().hasText() and not clip.mimeData().hasUrls():
+            return ""  # звичайний текст (Word кладе поруч ще й картинку)
+        if img.isNull():
+            files = [u.toLocalFile() for u in clip.mimeData().urls() if u.isLocalFile()]
+            return files[0] if files and Path(files[0]).suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".heic") else ""
+        PLAY.mkdir(exist_ok=True)
+        path = PLAY / "clip.png"
+        return str(path) if img.save(str(path), "PNG") else ""
+
+    @Slot(str)
+    def pickFiles(self, kind):
+        """Звичайне вікно Windows «Відкрити»: kind — "media" (відео й пісні), "image" (картинка), "zip", "json", "backup"."""
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QFileDialog
+
+        image = kind == "image"
+        start = self.pref("dir_image" if image else "dir")
+        d = QFileDialog(None, "Картинка" if image else "Файли для поста", start if start and Path(start).is_dir() else str(BASE))
+        d.setFileMode(QFileDialog.FileMode.ExistingFile if kind != "media" else QFileDialog.FileMode.ExistingFiles)
+        d.setNameFilters(["Картинки (*.jpg *.jpeg *.png *.webp *.bmp)"] if image else ["Архів оновлення (*.zip)"] if kind == "zip" else
+                         ["Налаштування (*.json)"] if kind == "json" else ["Копія програми (*.zip *.mlfbak)"] if kind == "backup" else ["Відео та пісні (*.mp4 *.mp3)", "Відео (*.mp4)", "Пісні (*.mp3)"])
+        d.setWindowModality(Qt.WindowModality.ApplicationModal)
+        d.winId()
+        win = next((w for w in QGuiApplication.topLevelWindows() if w.title() == "Music L.F."), None)
+        if win and d.windowHandle():
+            d.windowHandle().setTransientParent(win)
+
+        def got(files):
+            if files:
+                self.setPref("dir_image" if image else "dir", str(Path(files[0]).parent))
+                self.filesPicked.emit(json.dumps(files, ensure_ascii=False))
+
+        d.filesSelected.connect(got)
+        d.finished.connect(lambda _: (d.deleteLater(), setattr(self, "_dlg", None)))
+        self._dlg = d  # щоб Python не прибрав вікно, поки воно відкрите
+        d.open()
+
+    @Slot(str, result=str)
+    def pref(self, key):
+        return self._prefs.get(key, "")
+
+    @Slot(str, str)
+    def setPref(self, key, value):
+        if self._prefs.get(key) == value:
+            return
+        self._prefs[key] = value
+        with self._lock:
+            try:
+                tmp = PREFS.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self._prefs, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, PREFS)
+            except OSError:
+                pass
+
+    @Slot()
+    def hideWindow(self):
+        self.hideAsked.emit()
+
+    @Slot()
+    def quit(self):
+        self.quitAsked.emit()

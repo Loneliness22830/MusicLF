@@ -1,0 +1,92 @@
+#version 440
+// Глобус екрана очікування: куля, рельєф, вогні, лінії й сяйво рахуються тут, у відеокарті.
+// Після змін: pyside6-qsb --glsl "300 es,330,150" --hlsl 50 --msl 12 -o globe.frag.qsb globe.frag
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 O;
+layout(std140, binding = 0) uniform buf {
+  mat4 qt_Matrix; float qt_Opacity;
+  float uR, uT, uDay, uFlat, uReady; vec2 uRes, uC, uRot;
+};
+layout(binding = 1) uniform sampler2D tMap; // R — вогні, G — береги (відстань), B — рельєф
+const float PI = 3.14159265;
+float hash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * f * (f * (f * 6. - 15.) + 10.);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+vec3 geo(vec3 v) { float c = cos(uRot.y), s = sin(uRot.y); v = vec3(v.x, v.y * c + v.z * s, -v.y * s + v.z * c);
+  c = cos(uRot.x); s = sin(uRot.x); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); } // y — полюс, z — довгота 0
+vec2 uvOf(vec3 g) { return vec2(atan(g.x, g.z) / (2. * PI) + .5, .5 - asin(clamp(g.y, -1., 1.)) / PI); }
+vec3 ofUv(vec2 u) { float lo = (u.x - .5) * 2. * PI, la = (.5 - u.y) * PI; return vec3(sin(lo) * cos(la), sin(la), cos(lo) * cos(la)); }
+float coast(vec2 u) { return textureLod(tMap, u, 0.).g - .5; }
+float topo(vec2 u, float l) { return textureLod(tMap, u, l).b; }
+float height(vec2 u) { float c = coast(u); return c > 0. ? .016 + .030 * topo(u, 1.) * smoothstep(0., .12, c) : 0.; }
+float fbm(vec3 p) { return vn(p) * .62 + vn(p * 2.03 + 5.1) * .26 + vn(p * 4.1 + 9.7) * .12; }
+// ізолінії, як на морській карті: замкнені кільця навколо «вершин» шуму, товщина — один піксель
+float lines(float v, float n, float lo) { float l = v * n, w = max(fwidth(l), 1e-4); float f = abs(fract(l) - .5); return smoothstep(1.15, .25, (.5 - f) / w) * smoothstep(.62, .22, w) * smoothstep(lo, lo + .012, v); }
+vec3 landCol(vec2 u, vec3 g, vec3 n, vec3 v, float c, float px) {
+  float t = topo(u, 0.), d = 1.6 / 2048.; float dx = topo(u + vec2(d, 0.), 1.) - topo(u - vec2(d, 0.), 1.), dy = topo(u + vec2(0., d * 2.), 1.) - topo(u - vec2(0., d * 2.), 1.);
+  float rel = clamp((-dx * .8 + dy * .9) * 3.2, -1., 1.); float ndv = max(n.z, 0.);
+  float key = pow(clamp(dot(n, normalize(vec3(-.45, .55, .55))), 0., 1.), 1.2);
+  vec3 col = mix(vec3(.010, .020, .090), vec3(.040, .080, .300), key * .8 + .10) * (1. + rel * 1.0);
+  col += vec3(.16, .24, .42) * max(rel, 0.) * (.35 + .5 * key) + vec3(.05, .08, .16) * smoothstep(.25, .8, t);
+  col += vec3(.42, .55, .72) * smoothstep(.10, 0., c) * (.30 + .4 * key);                                  // світлий край берега
+  float L = textureLod(tMap, u, .3).r, G = textureLod(tMap, u, 3.).r;
+  vec2 su = u * vec2(1500., 750.), si = floor(su); float cl = smoothstep(.42, .74, vn(g * 9. + 3.3)); // іскри — купками, а не рівно по всій суші
+  float sp = step(.975 - .085 * cl, h2(si)) * smoothstep(.5, .12, length((su - si - .5) * vec2(max(.3, cos((u.y - .5) * PI)), 1.))) * step(abs(u.y - .5), .36) * (.30 + .9 * cl) * (.35 + 1.0 * h2(si + 3.1));
+  float tw = .75 + .25 * sin(uT * 1.3 + h2(floor(u * 700.)) * 40.);
+  vec3 lights = vec3(1., .93, .80) * (pow(L, .9) * 1.05 + sp * 1.25 * tw) + vec3(1., .74, .42) * G * .30;
+  col += lights * mix(1., .16, uDay);
+  vec3 day = mix(vec3(.13, .22, .34), vec3(.50, .61, .72), clamp(t * 1.7 + .1, 0., 1.)) * (.30 + 1.05 * key) * (1. + rel * 1.3);
+  col = mix(col, day, uDay * .85);
+  return col * mix(.55, 1., smoothstep(0., .5, ndv)) + vec3(.10, .26, .48) * pow(1. - ndv, 3.) * .8; }
+vec3 seaCol(vec2 u, vec3 g, vec3 n, float px, float c, float ln) {
+  float f = 1. - max(n.z, 0.); float side = dot(normalize(n.xy + 1e-4), normalize(vec2(-1., -.12)));      // світло зліва і праворуч знизу
+  float side2 = dot(normalize(n.xy + 1e-4), normalize(vec2(.80, -.60)));
+  float a = pow(f, 1.15) * smoothstep(-.05, 1., side), b = pow(f, 1.35) * smoothstep(.25, 1., side2), e = pow(f, 4.) * .35;
+  vec3 col = vec3(.014, .030, .050) + vec3(.012, .030, .048) * (1. - f);
+  col += vec3(.30, .50, .62) * a * .95 + vec3(.24, .47, .62) * b * .95 + vec3(.07, .22, .36) * e;
+  col += vec3(.50, .72, .84) * pow(f, 5.) * smoothstep(.25, 1., max(side, side2)) * .40;
+  float gr = (.5 + .5 * cos(g.y * 430.)) * (.5 + .5 * cos(atan(g.x, g.z) * 360.)); col *= 1. + (gr - .25) * .34 * smoothstep(.0052, .0026, px);
+  col += vec3(.17, .47, .68) * ln * (.80 - .3 * a);
+  col += vec3(.16, .42, .58) * smoothstep(-.16, 0., c) * .20;
+  return mix(col, col * 1.5 + vec3(.02, .06, .10), uDay * .7); }
+const float SH = 1.075;
+float shellV(vec2 p, float zs) { float z2 = max(SH * SH - dot(p, p), 0.); return fbm(geo(vec3(p, zs * sqrt(z2)) / SH) * 1.75 + 11.4); }
+void main() {
+  vec2 fc = vec2(qt_TexCoord0.x, 1. - qt_TexCoord0.y) * uRes, p = (fc - uC) / uR; float px = 1. / uR, r = length(p);
+  vec3 bg = vec3(.008, .011, .020); vec2 sc = floor(fc / 3.), cell = floor(fc / 46.); 
+  vec2 so = vec2(h2(cell), h2(cell + 9.7)) * 40. + 3.; float sd = length(fc - cell * 46. - so); float st = smoothstep(1.5, .3, sd) * step(.62, h2(cell + 3.3)) * (.35 + .65 * h2(cell + 5.1));
+  bg += vec3(.5, .75, 1.) * st * smoothstep(2.3, 1., r) * .55;
+  vec3 col = bg; vec3 gs = geo(vec3(p, sqrt(max(1. - r * r, 0.)))); // шум для ліній рахуємо поза розгалуженнями — інакше похідні неправильні
+  vec2 fq = p / vec2(1.30, .65), fu = vec2(fq.x * .5 + .5 + uRot.x / (2. * PI), .5 - fq.y * .5);
+  float vSea = fbm((uFlat > .5 ? ofUv(fu) : gs) * 1.9 + 3.1), lSea = lines(vSea, 30., .545), lBack = 0., lFront = 0.;
+  if (uFlat < .5) { float vb = shellV(p, -1.), vf = shellV(p, 1.); lBack = lines(vb, 30., .52); lFront = lines(vf, 30., .52); }
+  if (uFlat > .5) {
+    vec2 q = p / vec2(1.30, .65); vec2 u = vec2(fract(q.x * .5 + .5 + uRot.x / (2. * PI)), .5 - q.y * .5); float inb = step(abs(q.x), 1.) * step(abs(q.y), 1.);
+    float fade = smoothstep(1., .90, abs(q.x)) * smoothstep(1., .88, abs(q.y)); vec3 g = ofUv(u); vec3 n = normalize(vec3(q.x * -.25, q.y * .25, 1.)); float c = coast(u);
+    vec3 sea = vec3(.014, .034, .068) + vec3(.05, .15, .26) * pow(clamp(1. - length(q * vec2(.7, .8)), 0., 1.), 1.4) + vec3(.17, .47, .68) * lSea * .75; sea = mix(sea, sea * 1.5 + .03, uDay);
+    vec3 la = landCol(u, g, normalize(vec3(-.3, .35, .9)), vec3(0,0,1), c, px); float m = smoothstep(-.02, .02, c);
+    vec3 mapc = mix(sea, la, m); col = mix(bg, mapc, inb * fade * uReady); col += vec3(.08, .24, .48) * exp(-pow(max(0., length(max(abs(p) - vec2(1.15, .5), 0.))), 1.) * 5.) * .22;
+  } else {
+    float d = max(r - 1., 0.); vec2 dir = p / max(r, 1e-3); float s1 = smoothstep(-.6, 1., dot(dir, normalize(vec2(-1., .15)))), s2 = smoothstep(-.2, 1., dot(dir, normalize(vec2(.7, -.7))));
+    float lit = .42 + .55 * s1 + .45 * s2;
+    vec3 glow = vec3(.07, .21, .34) * exp(-d * 13.) * .80 * lit + vec3(.028, .085, .165) * exp(-d * 2.6) * .85 * lit;
+    col = bg + glow * step(1., r); float rim = smoothstep(SH, SH - .012, r);
+    col += vec3(.16, .40, .56) * lBack * .60 * rim;
+    const float TOP = 1.046;
+    if (r < TOP) { // крокуємо від вершини рельєфу до рівня моря — виходять справжні товсті береги
+      float hit = 0., rad = TOP; vec3 v = vec3(0., 0., 1.); vec2 u = vec2(0.); const int N = 18;
+      for (int i = 0; i <= N; i++) { rad = mix(TOP, 1., float(i) / float(N)); float z2 = rad * rad - r * r; if (z2 <= 0.) break; v = vec3(p, sqrt(z2)) / rad; u = uvOf(geo(v)); float h = height(u); if (h > 0. && 1. + h >= rad) { hit = 1.; break; } }
+      vec3 surf; float cov = 1.;
+      if (hit > .5) { vec3 g = geo(v); float c = coast(u), h = height(u); surf = landCol(u, g, v, vec3(0,0,1), c, px);
+        float wall = smoothstep(.0012, .006, 1. + h - rad); float rk = .55 + .9 * vn(g * 260.); float lm = .45 + .55 * clamp(dot(v, normalize(vec3(-.5, .3, .6))), 0., 1.);
+        surf = mix(surf, mix(vec3(.07, .10, .18), vec3(.78, .72, .68), pow(vn(g * 170.), 2.2)) * lm * mix(1., 1.25, uDay) + vec3(.9, .8, .68) * step(.80, vn(g * 210. + 4.)) * .45, wall * .88); }
+      else if (r < 1.) { v = vec3(p, sqrt(1. - r * r)); vec3 g = geo(v); u = uvOf(g); surf = seaCol(u, g, v, px, coast(u), lSea); cov = smoothstep(1., 1. - 1.6 * px, r); }
+      else cov = 0.;
+      col = mix(col, mix(vec3(.012, .026, .052), surf, uReady), cov); }
+    col += vec3(.18, .46, .64) * lFront * .55 * rim * smoothstep(.72, 1., r);
+    vec2 dc = floor(fc / 21.); vec2 dof = vec2(h2(dc + 1.7), h2(dc + 4.1)) * 17. + 2.; float dd = length(fc - dc * 21. - dof); col += vec3(.75, .9, 1.) * smoothstep(1.3, .2, dd) * step(.90, h2(dc + 8.8)) * .42 * smoothstep(1.25, .9, r) * smoothstep(.15, .7, r);
+  }
+  col += (h2(fc) - .5) / 255.; O = vec4(pow(max(col, 0.), vec3(.86)), 1.) * qt_Opacity;
+}

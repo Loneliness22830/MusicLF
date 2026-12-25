@@ -1,0 +1,17 @@
+# особисте: сюди ніколи не потрапляє
+*.pem
+*.key
+*.session
+*.session-journal
+*.mlfbak
+credentials.json
+account.json
+tg_config.py
+settings.json
+state.json
+native_ui.json
+queue/
+done/
+scheduled/
+*.log
+__pycache__/
