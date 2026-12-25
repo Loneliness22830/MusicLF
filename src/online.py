@@ -107,8 +107,9 @@ def _get(name, limit, step=None):
 
 def feed():
     """Опис найновішої версії: {"version", "file", "size", "sha256", "needs", "news": [{"v", "items"}]}."""
+    raw = _get("latest.json", 512 * 1024)
     try:
-        box = json.loads(_get("latest.json", 512 * 1024))
+        box = json.loads(raw)
         text, sig = box["data"], base64.b64decode(box["sig"], validate=True)
         if not signed(text.encode("utf-8"), sig):
             raise UpdateError("Підпис оновлення не збігається, тому його не прийнято.")

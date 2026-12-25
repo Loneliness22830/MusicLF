@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # <список>
-RELEASE = "2026-12-25d"
+RELEASE = "2026-12-25e"
 FILES = {
     "account": "820f02a205", "ads": "3944b0d50e", "ads_page": "c33157ff7c", "adstudio": "4756ac118a",
     "adstudio_ui": "228676946c", "applog": "fdcbf28162", "appsettings": "c5a1b6b001", "audiofix": "d094cdc433",
@@ -21,20 +21,20 @@ FILES = {
     "jobs": "06a0436ef7", "lan": "c22385b983", "library": "7a79ab2cbb", "library_page": "823e5d8d6e",
     "lockscreen": "edee51e38f", "media": "336ab3be0a", "memo": "3acc2e6dd5", "mood": "1540cb5c5c",
     "moving": "2faeba0607", "names": "ef1475e3db", "new_page": "1ca103dffb", "newstudio": "7ddd498367",
-    "nlcmd": "1937cba699", "onboarding": "fc506fdaf5", "online": "232afa1d5e", "palette": "62f22f3e6d",
+    "nlcmd": "1937cba699", "onboarding": "fc506fdaf5", "online": "ed611dc6f4", "palette": "62f22f3e6d",
     "panel": "bf87553066", "passport": "72d9d669df", "player_page": "b8e42e8c29", "playerbar": "45f87ade70",
     "playerstudio": "836fa3ab47", "polls": "621b9719ce", "poster": "2e4108d002", "power": "9997cfd3a3",
     "progress": "d35d308f61", "qrmini": "a4d56f8945", "questions": "d74574dac9", "queue_extras": "bfe2e2df2f",
     "queuestudio": "1b6750610a", "queuestudio_ui": "620ef4e924", "queueutil": "c8069aabc5", "scheduler": "40d62bfa95",
-    "secretbox": "a724ba7028", "sender": "4372e18957", "settings_page": "36aee4f65b", "settingsstudio": "3091ba80d3",
-    "settingsstudio_ui": "574bbb7cd6", "setup_page": "19352bd559", "soundpick": "e6830d08f3",
+    "secretbox": "a724ba7028", "sender": "4372e18957", "settings_page": "36aee4f65b", "settingsstudio": "c20d6ad20a",
+    "settingsstudio_ui": "18379041ae", "setup_page": "19352bd559", "soundpick": "e6830d08f3",
     "space_style": "0b30c860f4", "splash": "e36605ac65", "spotify": "4cac2c8d2e", "standbystudio": "86cea9ad49",
     "standbystudio_ui": "7d11ec3114", "stats": "9e829f8abd", "studio_style": "18ab7e8eec", "tagger": "67a8253d61",
     "target_ui": "e7c27090f5", "tg_schedule": "a217814bff", "tg_style": "1c3379ce4a", "tgbot_lite": "489f222eb6",
     "tglogin": "8a9c7e9f87", "tgrun": "9491ffb386", "tgview": "259e37ba73", "theme": "5676a5ad35",
     "today_page": "1c214664af", "todaystudio": "634c2e593e", "tours": "39bfcc4a17", "trash": "b585223a2b",
-    "ui": "798e2bed87", "updater": "551bda5cb4", "vacation": "9f209d8c77", "videosound": "15869d6ac6",
-    "videotools": "598694e90d", "weekly": "b7cb0092cf", "whatsnew": "3f83e9e2f7",
+    "ui": "798e2bed87", "updater": "a818eec0d1", "vacation": "9f209d8c77", "videosound": "15869d6ac6",
+    "videotools": "598694e90d", "weekly": "b7cb0092cf", "whatsnew": "0c86f7a182",
 }
 # </список>
 

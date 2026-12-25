@@ -953,8 +953,14 @@ def action(name, data):  # noqa: C901 — одна точка входу для 
         try:
             if name == "upd_preview":
                 rep, add, skipped = updater.preview(raw)
+                if not rep and not add:
+                    raise updater.Same
                 return {"ok": True, "replace": rep, "add": add, "skipped": len(skipped)}
             _, n = updater.apply(raw)
+        except updater.Same:
+            import online
+
+            return {"ok": True, "same": True, "note": f"Цей архів уже встановлено, оновлювати нічого. У тебе версія {online.nice(online.installed())}."}
         except Exception as e:
             return {"ok": False, "msg": f"Це оновлення не підходить: {e}"}
         return {"ok": True, "again": True, "note": f"Оновлено файлів: {n}. " + ("" if CTX["native"] else "Перезапусти програму (трей → «Вийти» і знову), щоб зміни запрацювали.")}

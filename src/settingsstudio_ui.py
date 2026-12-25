@@ -360,7 +360,7 @@ function bindMain() {
     else if (a === 'fix_all') { const j = await act('fix_all', {}, false); local.fixed = j && j.fixed; drawMain(); }
     else if (a === 'resources') { const j = await api('act', {a: 'resources', fresh: false}); local.res = j && j.rows; drawMain(); }
     else if (a === 'disk') { b.disabled = true; const j = await api('act', {a: 'disk', fresh: false}); local.disk = j && j.rows; drawMain(); }
-    else if (a === 'up_zip') chooseFile('.zip', async d => { const j = await api('act', {a: 'upd_preview', data: d, fresh: false}); if (j && j.ok) { upd = Object.assign(j, {data: d}); drawMain(); } });
+    else if (a === 'up_zip') chooseFile('.zip', async d => { const j = await api('act', {a: 'upd_preview', data: d, fresh: false}); if (j && j.ok && !j.same) { upd = Object.assign(j, {data: d}); drawMain(); } });
     else if (a === 'upd_apply') { const d = upd.data; upd = null; act('upd_apply', {data: d}); } else if (a === 'upd_cancel') { upd = null; drawMain(); }
     else if (a === 'up_json') chooseFile('.json', d => act('import', {data: d}, true).then(() => api('state').then(j => { take(j); draw(); })));
     else if (a === 'daily_restore') act('daily_restore', {path: $('daily').value}).then(() => api('state').then(j => { take(j); draw(); }));

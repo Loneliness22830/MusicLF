@@ -19,6 +19,15 @@ MAX_BYTES = 30 * 1024 ** 2
 KEEP = 10
 
 
+class Same(ValueError):
+    """Усе з цього архіву вже стоїть — це не помилка."""
+
+
+def _changed(files):
+    """Лише те, чого ще немає або що відрізняється."""
+    return [(n, raw) for n, raw in files if not (BASE / n).is_file() or (BASE / n).read_bytes() != raw]
+
+
 def _check(z):
     """[(ім'я, байти)] з архіву або ValueError з поясненням."""
     infos = [i for i in z.infolist() if not i.is_dir()]
@@ -53,6 +62,7 @@ def preview(data):
     """Що зробить оновлення: (замінить, додасть, пропустить) — списки назв."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         files, skipped = _check(z)
+    files = _changed(files)
     replace = [n for n, _ in files if (BASE / n).exists()]
     add = [n for n, _ in files if not (BASE / n).exists()]
     return replace, add, skipped
@@ -64,9 +74,9 @@ def apply(data, now=None):
 
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         files, _ = _check(z)
-    files = [(n, raw) for n, raw in files if not (BASE / n).is_file() or (BASE / n).read_bytes() != raw]
+    files = _changed(files)
     if not files:
-        raise ValueError("усі ці файли вже встановлені")
+        raise Same("усі ці файли вже встановлені")
     stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
     slot = UPDATES / stamp
     slot.mkdir(parents=True, exist_ok=True)
