@@ -12,7 +12,7 @@ from poster import BASE
 
 UPDATES = BASE / "updates"
 NAME_RE = re.compile(r"^(?:[A-Za-z0-9_\-. ]+\.(?:py|txt|bat|spec|pyd)"
-                     r"|native/qmldir|native/(?:fonts/)?[A-Za-z0-9_\-][A-Za-z0-9_\-.]*\.(?:py|qml|js|txt|spec|qsb|frag|png|bmp|ico|ttf))$")
+                     r"|native/qmldir|native/(?:fonts/)?[A-Za-z0-9_\-][A-Za-z0-9_\-.]*\.(?:py|qml|js|txt|spec|qsb|frag|vert|png|bmp|ico|ttf))$")
 PROTECTED = {"credentials.json", "settings.json", "state.json", "tg_config.py"}
 MAX_FILES = 300
 MAX_BYTES = 30 * 1024 ** 2

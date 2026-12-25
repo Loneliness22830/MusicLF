@@ -160,7 +160,7 @@ def _check():
         engine, br = QQmlApplicationEngine(), B.Bridge()
         engine.rootContext().setContextProperty("backend", br)
         engine.addImportPath(str(HERE))
-        for f in ("Main", "Rail", "Standby", "Globe", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
+        for f in ("Main", "Rail", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())

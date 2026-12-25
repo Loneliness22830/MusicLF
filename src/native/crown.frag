@@ -1,0 +1,41 @@
+#version 440
+// Звукова корона навколо планети: 180 смужок — хвиля наступної пісні, засвічено стільки, скільки лишилось до поста.
+// Після змін: pyside6-qsb --glsl "300 es,330,150" --hlsl 50 --msl 12 -o crown.frag.qsb crown.frag
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 O;
+layout(std140, binding = 0) uniform buf {
+  mat4 qt_Matrix; float qt_Opacity;
+  float uSize, uR, uT, uPart, uHit, uGrow, uOn, uPx; vec4 uAcc;
+};
+layout(binding = 1) uniform sampler2D tWave;
+const float N = 180., TAU = 6.2831853;
+float level(float i) { // висота смужки 0…1: хвиля пісні, легке дихання й кільце, що біжить від щойно виданого поста
+  float v = textureLod(tWave, vec2((i + .5) / N, .5), 0.).r;
+  v *= .88 + .12 * sin(uT * 1.5 + i * .37) * sin(uT * .7 + i * .13);
+  float boom = exp(-uHit * 1.3) * (.35 + .65 * abs(sin(i * .9 + uT * 9.)));
+  return clamp(v * mix(1., 1.25, exp(-uHit)) + boom * .7, 0., 1.35) * uGrow;
+}
+void main() {
+  vec2 p = (qt_TexCoord0 - .5) * uSize; p.y = -p.y;
+  float r = length(p); O = vec4(0.);
+  if (r > uR * 1.03 && r < uR * 1.50) {
+    float a = atan(p.x, p.y); if (a < 0.) a += TAU;
+    float seg = TAU / N, i = floor(a / seg), w = seg * uR * .28;
+    float ac = (i + .5) * seg; vec2 d = vec2(sin(ac), cos(ac));
+    float along = dot(p, d), across = dot(p, vec2(d.y, -d.x)), v = level(i);
+    float h0 = uR * 1.09, h1 = h0 + uR * (.030 + .255 * v);
+    float dist = length(vec2(across, along - clamp(along, h0 + w, max(h0 + w, h1 - w)))) - w;
+    float body = clamp(.5 - dist / uPx, 0., 1.);
+    float lit = clamp((uPart - (i + .5) / N) * N * .8 + .5, 0., 1.) * uOn;
+    vec3 hot = mix(uAcc.rgb, vec3(1.), clamp(.12 + .52 * v, 0., 1.)); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
+    vec3 col = mix(vec3(.165, .212, .33), hot, lit);
+    float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .20 * lit * (1. - body);
+    float mask = smoothstep(uR * 1.03, uR * 1.07, r) * smoothstep(uR * 1.50, uR * 1.42, r);
+    O = vec4(col * al + uAcc.rgb * glow * mask, al + glow * mask * .6);
+  }
+  // біла крапка — «скільки лишилось»
+  float ea = uPart * TAU; vec2 e = vec2(sin(ea), cos(ea)) * uR * 1.09; float q = length(p - e), k = uR * .026;
+  float dotA = clamp(.5 - (q - k) / uPx, 0., 1.), halo = exp(-max(q - k, 0.) / (k * .9)) * .45; float s = clamp(dotA + halo * (1. - dotA), 0., 1.) * uOn * uGrow;
+  O = O * (1. - s) + vec4(vec3(1.) * s, s);
+  O *= qt_Opacity;
+}

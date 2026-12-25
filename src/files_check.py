@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # <список>
-RELEASE = "2026-12-25h"
+RELEASE = "2026-12-25i"
 FILES = {
     "account": "820f02a205", "ads": "3944b0d50e", "ads_page": "c33157ff7c", "adstudio": "4756ac118a",
     "adstudio_ui": "228676946c", "applog": "fdcbf28162", "appsettings": "c5a1b6b001", "audiofix": "d094cdc433",
@@ -29,13 +29,13 @@ FILES = {
     "scheduler": "ae05d76e0a", "secretbox": "a724ba7028", "sender": "4372e18957", "settings_page": "36aee4f65b",
     "settingsstudio": "c20d6ad20a", "settingsstudio_ui": "18379041ae", "setup_page": "19352bd559",
     "soundpick": "e6830d08f3", "space_style": "0b30c860f4", "splash": "e36605ac65", "spotify": "4cac2c8d2e",
-    "standbystudio": "86cea9ad49", "standbystudio_ui": "7d11ec3114", "stats": "9e829f8abd",
+    "standbystudio": "434363ed70", "standbystudio_ui": "7d11ec3114", "stats": "9e829f8abd",
     "studio_style": "18ab7e8eec", "tagger": "67a8253d61", "target_ui": "e7c27090f5", "tg_schedule": "a217814bff",
     "tg_style": "1c3379ce4a", "tgbot_lite": "489f222eb6", "tglogin": "8a9c7e9f87", "tgrun": "9491ffb386",
     "tgview": "259e37ba73", "theme": "5676a5ad35", "today_page": "1c214664af", "todaystudio": "a8f1c3d74b",
-    "tours": "39bfcc4a17", "trash": "b585223a2b", "ui": "798e2bed87", "undo": "ca93f6b6d2", "updater": "a818eec0d1",
+    "tours": "39bfcc4a17", "trash": "b585223a2b", "ui": "798e2bed87", "undo": "ca93f6b6d2", "updater": "e53e05665a",
     "vacation": "9f209d8c77", "videosound": "15869d6ac6", "videotools": "598694e90d", "weekly": "b7cb0092cf",
-    "whatsnew": "96d5fdc345",
+    "whatsnew": "f11830f117",
 }
 # </список>
 

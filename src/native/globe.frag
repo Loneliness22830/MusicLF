@@ -48,7 +48,7 @@ vec3 seaCol(vec2 u, vec3 g, vec3 n, float px, float c, float ln) {
   col += vec3(.30, .50, .62) * a * .95 + vec3(.24, .47, .62) * b * .95 + vec3(.07, .22, .36) * e;
   col += vec3(.50, .72, .84) * pow(f, 5.) * smoothstep(.25, 1., max(side, side2)) * .40;
   float gr = (.5 + .5 * cos(g.y * 430.)) * (.5 + .5 * cos(atan(g.x, g.z) * 360.)); col *= 1. + (gr - .25) * .34 * smoothstep(.0052, .0026, px);
-  col += vec3(.17, .47, .68) * ln * (.80 - .3 * a);
+  col += vec3(.17, .47, .68) * ln * (.26 - .1 * a);
   col += vec3(.16, .42, .58) * smoothstep(-.16, 0., c) * .20;
   return mix(col, col * 1.5 + vec3(.02, .06, .10), uDay * .7); }
 const float SH = 1.075;
@@ -73,7 +73,7 @@ void main() {
     float lit = .42 + .55 * s1 + .45 * s2;
     vec3 glow = vec3(.07, .21, .34) * exp(-d * 13.) * .80 * lit + vec3(.028, .085, .165) * exp(-d * 2.6) * .85 * lit;
     col = bg + glow * step(1., r); float rim = smoothstep(SH, SH - .012, r);
-    col += vec3(.16, .40, .56) * lBack * .60 * rim;
+    col += vec3(.16, .40, .56) * lBack * .0 * rim;
     const float TOP = 1.046;
     if (r < TOP) { // крокуємо від вершини рельєфу до рівня моря — виходять справжні товсті береги
       float hit = 0., rad = TOP; vec3 v = vec3(0., 0., 1.); vec2 u = vec2(0.); const int N = 18;
@@ -85,7 +85,7 @@ void main() {
       else if (r < 1.) { v = vec3(p, sqrt(1. - r * r)); vec3 g = geo(v); u = uvOf(g); surf = seaCol(u, g, v, px, coast(u), lSea); cov = smoothstep(1., 1. - 1.6 * px, r); }
       else cov = 0.;
       col = mix(col, mix(vec3(.012, .026, .052), surf, uReady), cov); }
-    col += vec3(.18, .46, .64) * lFront * .55 * rim * smoothstep(.72, 1., r);
+    col += vec3(.18, .46, .64) * lFront * .0 * rim * smoothstep(.72, 1., r);
     vec2 dc = floor(fc / 21.); vec2 dof = vec2(h2(dc + 1.7), h2(dc + 4.1)) * 17. + 2.; float dd = length(fc - dc * 21. - dof); col += vec3(.75, .9, 1.) * smoothstep(1.3, .2, dd) * step(.90, h2(dc + 8.8)) * .42 * smoothstep(1.25, .9, r) * smoothstep(.15, .7, r);
   }
   col += (h2(fc) - .5) / 255.; O = vec4(pow(max(col, 0.), vec3(.86)), 1.) * qt_Opacity;

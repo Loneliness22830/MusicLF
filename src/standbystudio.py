@@ -100,6 +100,104 @@ def _title(folder):
     return "Відео" if info["video"] else "Пост"
 
 
+# ---------------------------------------------------------------------
+#  Хвиля пісні для корони навколо планети
+# ---------------------------------------------------------------------
+BARS = 180
+_WAVES = {"busy": set()}
+
+
+def _measure(path):
+    """Гучність пісні у BARS точках (0…255), щоб було видно куплети й приспіви. -> base64 або ""."""
+    import base64
+    import subprocess
+
+    import media
+    import numpy as np
+
+    ff = media.ffmpeg_path()
+    if not ff:
+        return ""
+    with media._FF_SLOTS:
+        r = subprocess.run([ff, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"],
+                           capture_output=True, timeout=120, creationflags=media.FF_FLAGS)
+    x = np.frombuffer(r.stdout[:len(r.stdout) // 2 * 2], dtype=np.int16).astype(np.float32)
+    if len(x) < BARS * 40:
+        return ""
+    x = x[:len(x) // BARS * BARS].reshape(BARS, -1)
+    v = np.sqrt((x * x).mean(axis=1))
+    lo, hi = np.percentile(v, 4), np.percentile(v, 98)
+    base = np.clip((v - lo) / (hi - lo), 0, 1) ** 1.25 if hi > lo * 1.02 else np.full(BARS, .5)
+    fine = v - np.convolve(np.pad(v, 4, "edge"), np.ones(9) / 9, "valid")  # чим сусідні миті відрізняються: інакше гучна пісня — рівна стіна
+    v = np.clip(base * (.72 + .17 * np.clip(fine / (np.percentile(np.abs(fine), 80) + 1e-6), -1.65, 1.65)), 0, 1)
+    return base64.b64encode((255 * (.10 + .90 * v)).astype(np.uint8).tobytes()).decode()
+
+
+def _strip(raw):
+    """Хвиля як картинка 180×1: її читає шейдер корони."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.frombytes("L", (BARS, 1), raw).convert("RGB").save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _calm():
+    """Спокійна хвиля, коли справжньої немає: порожня черга, пост без пісні або немає ffmpeg."""
+    import math
+
+    return _strip(bytes(int(255 * (.12 + .30 * abs(math.sin(i * .31) * .5 + math.sin(i * .83 + 1) * .32 + math.sin(i * 2.1) * .18))) for i in range(BARS)))
+
+
+def wave(folder):
+    """-> (картинка хвилі або "", чи ще рахується). Рахується у фоні один раз, далі — з пам'яті програми."""
+    import base64
+    import threading
+    from pathlib import Path
+
+    import library
+    import media
+    import memo
+
+    songs = sorted(Path(folder).glob("*.mp3"))
+    path = next((s for s in songs if not library.is_8d(s.name)), songs[0] if songs else None)
+    if path is None:
+        return "", False
+    got = memo.get("crown", path)
+    if got is not None:
+        return (_strip(base64.b64decode(got)) if got else ""), False
+    if not media.ffmpeg_path():  # не запам'ятовуємо: ffmpeg можуть поставити потім
+        return "", False
+    key = memo.key("crown", path)
+    if key in _WAVES["busy"]:
+        return "", True
+    _WAVES["busy"].add(key)
+
+    def run():
+        try:
+            memo.put("crown", path, _measure(path))
+        except Exception as e:
+            from applog import get_logger
+
+            get_logger().info("Хвиля пісні %s: %s", path, e)
+            memo.put("crown", path, "")
+        finally:
+            _WAVES["busy"].discard(key)
+
+    threading.Thread(target=run, name="mlf-crown", daemon=True).start()
+    return "", True
+
+
+def _next(nxt, now, last):
+    ts = int(nxt["dt"].timestamp() * 1000)
+    pic, wait = wave(nxt["folder"])
+    start = int(last.timestamp() * 1000) if last and last < nxt["dt"] else ts - 86400000
+    return {"ts": ts, "title": _title(nxt["folder"]), "when": _when(nxt["dt"], now), "via": nxt["via"], "from": start, "wave": pic, "wait": wait}
+
+
 def state():
     import appsettings as A
     import insights
@@ -115,6 +213,7 @@ def state():
     left_today = sum(1 for u in up if u["dt"].date() == now.date() and u["dt"] > now)
     planned_days = {u["dt"].date() for u in up if now.date() < u["dt"].date() <= now.date() + timedelta(days=7)}
     subs = insights.subs_series(A.load_state())[-30:]
+    last = d["last"]["dt"] if d.get("last") else None
     if len(subs) > 1:
         area = {"title": "Підписники", "value": subs[-1][1], "pts": [v for _, v in subs], "d": _trend(subs[-1][1], subs[0][1]),
                 "diff": subs[-1][1] - subs[0][1], "tip": f"За {len(subs)} дн.", "days": [f"{x[8:10]}.{x[5:7]}" for x, _ in subs]}
@@ -126,8 +225,7 @@ def state():
         "ok": True, "now": int(now.timestamp() * 1000), "status": _status(S, d), "h": h, "area": area,
         "tg": d["tg_count"], "queue": d["queue_count"], "no_time": d["no_time"], "total": d["total"],
         "today": d["today"], "today_all": d["today"] + left_today, "week_days": len(planned_days),
-        "next": {"ts": int(nxt["dt"].timestamp() * 1000), "title": _title(nxt["folder"]), "when": _when(nxt["dt"], now),
-                 "via": nxt["via"]} if nxt else None,
+        "next": _next(nxt, now, last) if nxt else None, "wave": _calm(), "last": int(last.timestamp() * 1000) if last else 0,
         "ready": sum(1 for u in up if u["dt"] > now), "all": d["queue_count"] + d["tg_count"],
         "up": [{"id": u["folder"].name, "title": _title(u["folder"]), "when": _when(u["dt"], now), "via": u["via"]} for u in ahead[:40]],
     }

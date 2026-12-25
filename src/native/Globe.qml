@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Глобус: крутиться мишкою, подвійний клік переставляє мітку. На слабкій відеокарті сам зменшує деталізацію.
+// Планета каналу: навколо — звукова корона наступної пісні, від домашньої точки (Україна) розходяться промені. Крутиться мишкою,
+// подвійний клік переставляє домашню точку. На слабкій відеокарті сама зменшує деталізацію.
 Item {
     id: g
     property real cx: width / 2
@@ -10,9 +11,14 @@ Item {
     property bool flat: App.pref("globe_flat", false)
     property bool day: App.pref("globe_day", false)
     property bool still: !Theme.motion
-    property real lon: -72
-    property real lat: 7
-    property var pin: App.pref("globe_pin", [-62, 2])
+    property real lon: 21
+    property real lat: 28
+    property var pin: App.pref("globe_home", [30.5, 50.4])
+    property string wave                     // хвиля наступної пісні (картинка 180×1)
+    property real part: 0                    // скільки лишилось до поста: 1 — увесь проміжок, 0 — час настав
+    property bool alive: false               // чи є наступний пост
+    property real burst: -99                 // коли (за t) вийшов останній пост — спалах
+    function fire() { if (!still) burst = t }
     property real vx: 0
     property real quality: 1
     property real t: 0
@@ -83,20 +89,24 @@ Item {
             if (drag.pressed) { idle = now; return }
             if (Math.abs(g.vx) > .002) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0
-                if (now - idle > 9000) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(38, g.pin[1] + 5)) - g.lat) * Math.min(1, dt / 2600) } }
+                if (now - idle > 9000) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
         }
     }
 
-    // мітка
+    Crown { g: g }
+    Beams { anchors.fill: parent; g: g; opacity: fx.uReady }
+
+    // домашня точка: звідси канал розсилає музику
     Item {
         x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
-        readonly property real s: g.radius * .217
-        Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Qt.rgba(.59, .78, 1, .10); border.color: Qt.rgba(.59, .78, 1, .75); border.width: 1.5 }
-        Rectangle { id: ping; anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: "transparent"; border.color: Qt.rgba(.59, .78, 1, .55); border.width: 1; opacity: 0
-            ParallelAnimation { running: Theme.motion && g.pinSeen; loops: Animation.Infinite; NumberAnimation { target: ping; property: "scale"; from: 1; to: 1.9; duration: 3600; easing.type: Easing.OutQuad } NumberAnimation { target: ping; property: "opacity"; from: .8; to: 0; duration: 3600 } } }
-        Rectangle { anchors.centerIn: parent; width: parent.s * .5; height: width; radius: width / 2; color: Qt.rgba(.75, .87, 1, .22) }
-        Rectangle { anchors.centerIn: parent; width: parent.s * .27; height: width; radius: width / 2; color: "#fff" }
+        readonly property real s: g.radius * .15
+        readonly property real k: g.still ? 0 : g.t % 3.2 / 3.2
+        Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.accent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
+        Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.accent, .26) }
+        Rectangle { anchors.centerIn: parent; width: parent.s * .62; height: width; radius: width / 2; color: Theme.accent
+            Row { visible: !App.info.logo; anchors.centerIn: parent; spacing: parent.width * .075; Repeater { model: [.2, .42, .3, .15]; Rectangle { required property real modelData; width: parent.parent.width * .08; height: parent.parent.width * modelData; radius: width / 2; color: Theme.on; anchors.verticalCenter: parent.verticalCenter } } }
+            RoundImg { visible: !!App.info.logo; anchors.fill: parent; radius: width / 2; source: App.info.logo } }
     }
 
     MouseArea {
@@ -107,6 +117,6 @@ Item {
         onPositionChanged: e => { const k = g.flat ? 180 / (1.3 * g.radius) : 57.3 / g.radius, now = Date.now(), nl = lon0 - (e.x - x0) * k
             g.vx = (nl - g.lon) / Math.max(8, now - at) * .6 + g.vx * .4; at = now; g.lon = nl; if (!g.flat) g.lat = Math.max(-75, Math.min(75, lat0 + (e.y - y0) * k)) }
         onReleased: { if (Date.now() - at > 80) g.vx = 0; g.vx = Math.max(-.12, Math.min(.12, g.vx)) }
-        onDoubleClicked: e => { const p = g.geo(e.x, e.y); if (p) { g.pin = [+p[0].toFixed(2), +p[1].toFixed(2)]; App.setPref("globe_pin", g.pin) } }
+        onDoubleClicked: e => { const p = g.geo(e.x, e.y); if (p) { g.pin = [+p[0].toFixed(2), +p[1].toFixed(2)]; App.setPref("globe_home", g.pin) } }
     }
 }

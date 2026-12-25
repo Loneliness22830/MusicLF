@@ -13,10 +13,11 @@ Rectangle {
     readonly property color dim: "#8d96ab"
     readonly property color edge: Qt.rgba(130/255, 160/255, 215/255, .17)
     readonly property var bars: [Theme.accent, Theme.good, Theme.plum, Theme.warn]
-    function load() { App.call("sb", {op: "state"}, r => { if (r.ok) { s = r; const k = r.now - Date.now(); skew = Math.abs(k) < 3000 ? 0 : k } }) }
+    function load() { App.call("sb", {op: "state"}, r => { if (r.ok) { if (s && r.last > s.last) globe.fire(); s = r; const k = r.now - Date.now(); skew = Math.abs(k) < 3000 ? 0 : k; if (r.next && r.next.wait) soon.restart() } }) }
+    Timer { id: soon; interval: 1500; onTriggered: sb.load() }     // хвиля пісні ще рахується
     Connections { target: App; function onRefresh() { sb.load() } }
     Timer { interval: 15000; running: true; repeat: true; triggeredOnStart: true; onTriggered: sb.load() }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d === -3 || d === -20) sb.load() } } }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d < 0 && d > -150 && d % 4 === 0) sb.load() } } }
     readonly property string clock: { const d = new Date(now); return App.p2(d.getHours()) + ":" + App.p2(d.getMinutes()) + ":" + App.p2(d.getSeconds()) }
     readonly property string wait: {
         if (!s) return "—"; if (!s.next) return "немає"
@@ -47,7 +48,10 @@ Rectangle {
         readonly property real l: 28.2 * sb.u
         readonly property real r: 24.6 * sb.u
         cx: l + (width - l - r) / 2 + 1.2 * sb.u; cy: height * .515
-        radius: Math.min(35 * sb.u, (width - l - r) * .45)
+        radius: (flat ? 1 : .775) * Math.min(35 * sb.u, (width - l - r) * .45)
+        wave: sb.s ? sb.s.next && sb.s.next.wave || sb.s.wave : ""
+        alive: !!sb.s && !!sb.s.next
+        part: alive ? Math.max(0, Math.min(1, (sb.s.next.ts - sb.now - sb.skew) / Math.max(60000, sb.s.next.ts - sb.s.next.from))) : 0
     }
 
     // ---- шапка ----
