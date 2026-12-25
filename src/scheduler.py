@@ -259,8 +259,9 @@ def swap_posts(a, b):
         return True
 
 
-def delete_post(folder, forever=False):
-    """Прибирає пост із черги (у кошик на 7 днів; forever=True — назавжди) і перенумеровує чергу."""
+def delete_post(folder, forever=False, renumber=True):
+    """Прибирає пост із черги (у кошик на 7 днів; forever=True — назавжди) і перенумеровує чергу
+    (renumber=False — якщо постів багато: тоді один раз у кінці)."""
     from queueutil import QUEUE_LOCK, renumber_queue
 
     with QUEUE_LOCK:
@@ -277,7 +278,8 @@ def delete_post(folder, forever=False):
                 log.warning("Кошик: %s; пост %s видалено назавжди", e, folder.name)
                 shutil.rmtree(folder, ignore_errors=True)
                 slot = None
-            renumber_queue()
+            if renumber:
+                renumber_queue()
             return slot or True  # місце в кошику — щоб можна було «Скасувати»
         renumber_queue()
         return True

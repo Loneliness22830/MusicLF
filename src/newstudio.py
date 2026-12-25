@@ -40,10 +40,11 @@ def save_info(info):
     (DRAFT / INFO).write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
 
 
-def draft_files():
+def draft_files(src=None):
     """-> (відео або None, [пісні])."""
-    v = DRAFT / "video.mp4"
-    return (v if v.exists() else None), sorted(DRAFT.glob("song?.mp3"))
+    src = src or DRAFT
+    v = src / "video.mp4"
+    return (v if v.exists() else None), sorted(src.glob("song?.mp3"))
 
 
 def _unlink(path):
@@ -191,16 +192,17 @@ def take_paths(paths):
 # ---------------------------------------------------------------------
 #  Створення
 # ---------------------------------------------------------------------
-def create(S, now_publish, target, when, add_8d, style=None, step=None):
-    """Чернетка стає постом (у чергу або одразу в канал). -> {name, text, kind, queue}. step(текст) — що робиться зараз."""
+def create(S, now_publish, target, when, add_8d, style=None, step=None, src=None, info=None, origin="вручну («Новий пост»)"):
+    """Чернетка стає постом (у чергу або одразу в канал). -> {name, text, kind, queue}. step(текст) — що робиться зараз.
+    src, info — інша папка з файлами поста замість чернетки (перетягнуте в «Чергу»)."""
     import tagger
     import videosound
 
     step = step or (lambda text: None)
-    video, songs = draft_files()
+    src, info = src or DRAFT, info or read_info()
+    video, songs = draft_files(src)
     if not (video or songs):
         raise ValueError("спершу додай відео або пісню")
-    info = read_info()
     note_8d = ""
     if add_8d and len(songs) == 1:  # друга пісня — 8D-версія першої (поза блокуванням черги: це довго)
         import media
@@ -209,22 +211,23 @@ def create(S, now_publish, target, when, add_8d, style=None, step=None):
             opts = (media.opts_8d(S, **dict(zip(("speed", "depth", "space", "bass"), media.PRESETS_8D[style][1:])))
                     if style in media.PRESETS_8D else media.opts_8d(S))
             step("Роблю 8D-версію пісні…")
-            media.make_8d(songs[0], DRAFT / "song2.mp3", opts)
+            media.make_8d(songs[0], src / "song2.mp3", opts)
             info["names"]["song2.mp3"] = f"{Path(info['names'].get('song1.mp3', 'song')).stem} (8D).mp3"
         except Exception as e:  # пост не губимо: він буде з однією піснею, а причину скажемо
-            (DRAFT / "song2.mp3").unlink(missing_ok=True)
+            (src / "song2.mp3").unlink(missing_ok=True)
             note_8d = f" 8D не вдалося зробити ({str(e)[:120]}) — пост з однією піснею."
     with _LOCK, QUEUE_LOCK:
-        (DRAFT / INFO).unlink(missing_ok=True)
+        (src / INFO).unlink(missing_ok=True)
         folder = next_free_name()
+        folder.parent.mkdir(exist_ok=True)
         try:
-            rename_retry(DRAFT, folder)
+            rename_retry(src, folder)
         except OSError:  # черга на іншому диску
-            shutil.move(str(DRAFT), str(folder))
+            shutil.move(str(src), str(folder))
         try:
             import passport
 
-            passport.created(folder, "вручну («Новий пост»)", info["names"].get("video.mp4", "video.mp4") if video else "",
+            passport.created(folder, origin, info["names"].get("video.mp4", "video.mp4") if video else "",
                              [info["names"].get(s.name, s.name) for s in songs])
         except Exception:
             pass

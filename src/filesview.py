@@ -77,10 +77,12 @@ def handle(data):
         return {"ok": library.open_folder(path.parent), "msg": str(path.parent)}
     if op == "trash":
         import trash
+        import undo
 
-        trash.put_file(path)
+        slot = trash.put_file(path)
         library.invalidate()
         out = state()
+        out["undo"] = undo.offer(f"«{path.name}» у кошику.", slots=[slot])
         out["note"] = f"«{path.name}» — у кошику (тиждень можна відновити: Налаштування → Кошик)."
         return out
     return {"ok": False, "msg": "невідома дія"}

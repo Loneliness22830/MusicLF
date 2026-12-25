@@ -13,6 +13,7 @@ QtObject {
     signal askSetup(string only)             // майстер: "" — увесь, "tg" — лише вхід у Telegram-акаунт
     signal askUpdate()                       // вікно «Є нова версія»
     signal toast(string text, string kind)
+    signal undoOffer(var u)                  // після дії, яку можна повернути: {id, text, sec}
     signal playSong(string url)
     signal stopSounds()
     signal closeVideos()
@@ -34,7 +35,8 @@ QtObject {
     function answered(id, json) {
         const fn = waiting[id]; delete waiting[id]
         const r = JSON.parse(json)
-        if (r.note) toast(r.note, r.note_kind || "")
+        if (r.undo) undoOffer(r.undo)
+        else if (r.note) toast(r.note, r.note_kind || "")
         if (r.ok === false && r.msg) toast(r.msg, "error")
         if (fn) fn(r)
     }

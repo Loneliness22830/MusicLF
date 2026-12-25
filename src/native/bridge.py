@@ -209,7 +209,13 @@ def _service(name):
         import tg_schedule
 
         queuestudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
-        return queuestudio.handle
+
+        def queue(data):
+            if data.get("urls"):  # перетягнуті файли
+                data["paths"] = [u.toLocalFile() for u in map(QUrl, data.pop("urls")) if u.isLocalFile()]
+            return queuestudio.dropped(data) if data.get("op") in ("drop", "make") else queuestudio.handle(data)
+
+        return queue
     if name == "td":
         import queuestudio
         import tg_schedule
@@ -257,6 +263,10 @@ def _service(name):
         import onboarding
 
         return onboarding.handle
+    if name == "un":
+        import undo
+
+        return undo.handle
     if name == "up":
         import online
 

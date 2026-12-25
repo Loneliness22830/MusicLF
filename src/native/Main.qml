@@ -65,6 +65,7 @@ Window {
         function onPlayList(list, at, key) { App.stopSounds(); App.pauseVideos(); deck.active = true; deck.item.start(list, at, key) }
         function onStopSounds() { if (sound.item) sound.item.stop() }
         function onToast(text, kind) { toast.say(text, kind) }
+        function onUndoOffer(u) { undo.offer(u) }
     }
     Connections {
         target: backend
@@ -74,10 +75,30 @@ Window {
         function onNotice(text, kind) { App.toast(text, kind) }
     }
 
+    // «Скасувати»: 10 секунд після видалення, зміни часу, порядку чи підпису
+    Rectangle {
+        id: undo
+        property var u: null
+        property real rest: 1
+        function offer(x) { u = x; rest = 1; run.restart(); toast.opacity = 0 }
+        function back() { const id = u.id; run.stop(); u = null; App.freeFiles(); App.call("un", {op: "do", id: id}, () => App.refresh()) }
+        z: 59; visible: opacity > 0; opacity: u && !root.locked ? 1 : 0; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - (u ? 26 : 12)
+        Behavior on opacity { NumberAnimation { duration: Theme.motion ? 170 : 0 } } Behavior on y { NumberAnimation { duration: Theme.motion ? 200 : 0; easing.type: Easing.OutCubic } }
+        width: ur.width + 26; height: 52; radius: 14; color: Theme.dark ? "#1b2740" : "#ffffff"; border.color: Theme.line2; clip: true
+        MouseArea { id: um; anchors.fill: parent; hoverEnabled: true }
+        Row { id: ur; x: 18; height: parent.height; spacing: 12
+            Txt { id: kt; height: parent.height; width: Math.min(implicitWidth, root.width * .55); text: undo.u ? undo.u.text : keep; property string keep; Connections { target: undo; function onUChanged() { if (undo.u) kt.keep = undo.u.text } } font.pixelSize: 14; font.weight: 500 }
+            Btn { anchors.verticalCenter: parent.verticalCenter; kind: "acc"; icon: "undo"; text: "Скасувати"; implicitHeight: 34; tip: "Ctrl+Z"; onClicked: undo.back() }
+            Btn { anchors.verticalCenter: parent.verticalCenter; width: 30; kind: "ghost"; icon: "close"; onClicked: { run.stop(); undo.u = null } } }
+        Rectangle { anchors.bottom: parent.bottom; height: 3; width: parent.width * undo.rest; color: Theme.accent }
+        NumberAnimation { id: run; target: undo; property: "rest"; from: 1; to: 0; duration: undo.u ? undo.u.sec * 1000 : 10000; onFinished: undo.u = null }
+    }
+    Shortcut { sequence: "Ctrl+Z"; enabled: !!undo.u && !(root.activeFocusItem && root.activeFocusItem.cursorPosition !== undefined); onActivated: undo.back() }
+
     Rectangle {
         id: toast
         property string kind
-        function say(t, k) { msg.text = t; kind = k || ""; opacity = 1; y = root.height - height - 26; off.interval = kind === "error" ? 6500 : 3800; off.restart() }
+        function say(t, k) { msg.text = t; kind = k || ""; opacity = 1; y = root.height - height - 26 - (undo.u ? 62 : 0); off.interval = kind === "error" ? 6500 : 3800; off.restart() }
         z: 60; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - 12
         width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 22; radius: 11
         color: kind === "error" ? "#c93c41" : kind === "warn" ? Theme.warn : Theme.text

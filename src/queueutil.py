@@ -35,8 +35,9 @@ def rename_retry(src, dst, tries=10, delay=0.1):
     raise last
 
 
-def renumber_queue():
-    """Перенумеровує чергу: 001, 002, 003... без пропусків. Якщо якусь папку перейменувати
+def renumber_queue(order=None):
+    """Перенумеровує чергу: 001, 002, 003... без пропусків. order — потрібний порядок (post_uid постів;
+    решта — після них у своєму порядку). Якщо якусь папку перейменувати
     не вдалося (зайнята), уже перейменовані повертаються назад — порядок черги не ламається,
     просто номери лишаються з пропуском до наступного разу. -> True, якщо перенумеровано."""
     with QUEUE_LOCK:
@@ -49,6 +50,9 @@ def renumber_queue():
                 except OSError:
                     pass
         folders = list_queue()
+        if order:
+            place = {uid: i for i, uid in enumerate(order)}
+            folders.sort(key=lambda f: place.get(post_uid(f), len(place)))
         wanted = [f"{i:03d}" for i in range(1, len(folders) + 1)]
         if [f.name for f in folders] == wanted:
             return True

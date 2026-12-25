@@ -385,10 +385,10 @@ def handle(data):
     if op == "now":
         note = _publish(data.get("id"))
     elif op == "skip":
-        got = skip(data.get("id"))
+        got = _undoable(lambda: skip(data.get("id")))
         note = got[1] if got else "Не вийшло перенести: пост уже не в черзі або в розкладі немає годин."
     elif op == "fill":
-        note = fill_days()[1]
+        note = _undoable(fill_days)[1]
     elif op in ("holiday", "holiday_skip"):
         note = _holiday(str(data.get("id")), op == "holiday")
     elif op == "vacation":
@@ -396,4 +396,21 @@ def handle(data):
     out = state()
     if note:
         out["note"] = note
+    if _BACK:
+        out["undo"] = _BACK.pop()
     return out
+
+
+_BACK = []
+
+
+def _undoable(fn):
+    """Дія, що міняє час постів: якщо щось змінилось — вікно запропонує «Скасувати»."""
+    import undo
+
+    before = undo.snap()
+    got = fn()
+    _BACK.clear()
+    if got and undo.snap()["times"] != before["times"]:
+        _BACK.append(undo.offer(got[1], before))
+    return got
