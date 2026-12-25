@@ -54,7 +54,7 @@ Window {
         source: "Setup.qml"; onLoaded: { item.only = only; item.forceActiveFocus() } }
     Connections { target: setup.item; function onGone() { setup.on = false; App.refresh() } }
     Connections { target: App; function onAskSetup(k) { setup.only = k; setup.on = true } }
-    Loader { anchors.fill: parent; active: root.locked; source: "Lock.qml"; z: 40; onLoaded: item.forceActiveFocus() }
+    Loader { anchors.fill: parent; active: root.locked && backend.shown; source: "Lock.qml"; z: 40; onLoaded: item.forceActiveFocus() }
 
     // звук: QtMultimedia завантажується лише тоді, коли вперше щось вмикають
     Loader { id: sound; active: false; source: "Sound.qml" }
