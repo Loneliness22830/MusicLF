@@ -7,12 +7,15 @@
 import hashlib
 import io
 import os
+import threading
+from datetime import datetime
 from pathlib import Path
 
 import appsettings as A
 from applog import get_logger
 from poster import BASE, list_queue
 from queueutil import QUEUE_LOCK
+import frame
 
 log = get_logger()
 
@@ -28,6 +31,7 @@ THUMB_DIR = BASE / ".thumbs"
 
 
 # ---------- збережена обкладинка ----------
+@frame.once()
 def cover_path():
     for ext in COVER_EXTS:
         p = BASE / f"cover{ext}"
@@ -123,8 +127,8 @@ def embedded_cover(song):
     except Exception:
         return None
     front = [f for f in frames if getattr(f, "type", None) == 3]
-    for frame in front + frames:
-        data = getattr(frame, "data", None)
+    for f in front + frames:
+        data = getattr(f, "data", None)
         if data:
             return data
     return None
@@ -135,9 +139,10 @@ POST_COVERS = ("cover.jpg", "cover.png")  # своя обкладинка окр
 
 def post_cover(song):
     """Своя обкладинка поста, до якого належить пісня (файл cover.jpg/png у папці поста) або None."""
+    folder = Path(song).parent
     for name in POST_COVERS:
-        p = Path(song).parent / name
-        if p.is_file():
+        p = folder / name
+        if frame.has(folder, name) is not False and p.is_file():
             return p
     return None
 
@@ -209,32 +214,78 @@ def _thumb_source(song, s):
     return emb
 
 
+def _thumb_key(song, s):
+    """(ключ, від чого залежить мініатюра): файл із картинкою, вибране оформлення й пора року."""
+    pic = post_cover(song)
+    if pic is None and s.get("tag_auto") and s.get("tag_cover_mode") == "replace":
+        pic = cover_path()
+    src = pic or Path(song)
+    st = frame.stat(src)
+    style = s.get("cover_style", "none")
+    look = [style]
+    if style != "none":
+        look += [s.get("accent"), s.get("sig_text")]
+    if style == "season":
+        import coverart
+
+        now = datetime.now()
+        look += [coverart.kind_for(now), now.year]
+    return "thumb|" + os.path.abspath(src), [st.st_size, st.st_mtime_ns, pic is None and bool(s.get("tag_auto")) and s.get("tag_cover_mode") == "remove"] + look
+
+
+def thumb_ready(song, settings=None):
+    """-> (чи вже відомо, шлях до готової мініатюри або None). Нічого не малює — для списків у вікні."""
+    import memo
+
+    try:
+        key, sig = _thumb_key(song, settings or A.load())
+    except OSError:
+        return True, None  # файлу вже немає
+    hit = memo.raw(key)
+    if not hit or hit.get("s") != sig:
+        return False, None
+    if not hit["f"]:
+        return True, None
+    path = THUMB_DIR / hit["f"]
+    has = frame.has(THUMB_DIR, hit["f"])
+    return (True, path) if (path.exists() if has is None else has) else (False, None)
+
+
 def thumb_file(song, settings=None):
     """Шлях до JPEG-мініатюри для цієї пісні (готується один раз і кешується) або None.
     replace + задана обкладинка -> твоя обкладинка; remove -> без картинки;
     інакше -> картинка з самого mp3."""
     s = settings or A.load()
+    ready, path = thumb_ready(song, s)
+    if ready:
+        return path
     try:
+        import memo
+
+        key, sig = _thumb_key(song, s)
         data = _thumb_source(song, s)
         if not data:
+            with open(song, "rb") as f:  # файл читається, отже обкладинки справді немає (а не «зайнято антивірусом»)
+                f.read(1)
+            memo.raw_put(key, {"s": sig, "f": ""})
             return None
         path = THUMB_DIR / f"{hashlib.sha1(data).hexdigest()[:20]}.jpg"
-        if path.exists():
-            return path
-        thumb = make_thumb(data)
-        if not thumb:
-            return None
-        THUMB_DIR.mkdir(exist_ok=True)
-        tmp = path.with_suffix(".part")
-        tmp.write_bytes(thumb)
-        os.replace(tmp, path)
-        _prune_thumbs()
+        if not path.exists():
+            thumb = make_thumb(data)
+            if not thumb:
+                return None
+            THUMB_DIR.mkdir(exist_ok=True)
+            tmp = path.with_name(f"{path.stem}.{threading.get_ident()}.part")
+            tmp.write_bytes(thumb)
+            os.replace(tmp, path)
+            _prune_thumbs()
+        memo.raw_put(key, {"s": sig, "f": path.name})
         return path
     except Exception:
         return None  # мініатюра ніколи не заважає самій публікації
 
 
-def _prune_thumbs(keep=60):
+def _prune_thumbs(keep=900):
     try:
         files = sorted(THUMB_DIR.glob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
         for old in files[keep:]:

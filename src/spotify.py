@@ -40,13 +40,10 @@ def folder(create=True):
 
 
 def _tags(song):
-    try:
-        from mutagen.easyid3 import EasyID3
+    import songinfo
 
-        t = EasyID3(str(song))
-        return (t.get("artist") or [""])[0].strip(), (t.get("title") or [""])[0].strip()
-    except Exception:
-        return "", ""
+    i = songinfo.get(song)
+    return (i["a"] or "").strip(), (i["t"] or "").strip()
 
 
 def nice_name(song):

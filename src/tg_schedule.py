@@ -23,6 +23,7 @@ from poster import BASE, DONE
 from queueutil import QUEUE_LOCK, claim, get_target, next_free_name, release, renumber_queue
 from scheduler import FMT, set_schedule
 from sender import extra_caption
+import frame
 
 def _lazy(module, name):
     """Клас Telethon, який завантажується аж при першому використанні: бібліотека велика (десятки МБ пам'яті),
@@ -375,6 +376,7 @@ def _read_info(folder):
         return None
 
 
+@frame.once(copy=list)
 def list_scheduled():
     """[(папка, час, [id повідомлень])] за зростанням часу."""
     result = []

@@ -12,11 +12,12 @@ OGG, перейменовані вручну чи скачані «конвер�
 """
 import json
 import os
-import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 from applog import get_logger
+import frame
 
 log = get_logger()
 
@@ -26,10 +27,10 @@ _FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
 def _tool(name):
-    found = shutil.which(name)
+    found = frame.which(name)
     if found:
         return found
-    ff = shutil.which("ffmpeg")  # ffprobe зазвичай лежить поруч з ffmpeg
+    ff = frame.which("ffmpeg")  # ffprobe зазвичай лежить поруч з ffmpeg
     if ff:
         cand = Path(ff).with_name(name + (".exe" if os.name == "nt" else ""))
         if cand.exists():
@@ -169,17 +170,62 @@ def duration(path):
         return 0
 
 
+_LATER = {"todo": [], "t": None}
+_LATER_LOCK = threading.Lock()
+
+
+def known(path):
+    """Чи пісню вже перевірено (і вона відтоді не змінилась)."""
+    import memo
+
+    try:
+        st = frame.stat(path)
+    except OSError:
+        return True
+    return (str(Path(path)), st.st_size, st.st_mtime_ns) in _CACHE or memo.get("sound", path) is not None
+
+
+def check_later(path):
+    """Перевірити у фоні: ffprobe на кожну пісню — помітна пауза, вікно її не чекає."""
+    def work():
+        while True:
+            with _LATER_LOCK:
+                if not _LATER["todo"]:
+                    _LATER["t"] = None
+                    return
+                p = _LATER["todo"].pop(0)
+            try:
+                problem(p)
+            except Exception:
+                log.exception("Перевірка пісні %s", p)
+
+    with _LATER_LOCK:
+        if str(path) not in _LATER["todo"]:
+            _LATER["todo"].append(str(path))
+        if _LATER["t"] is None:
+            _LATER["t"] = threading.Thread(target=work, name="mlf-audio-check", daemon=True)
+            _LATER["t"].start()
+
+
 def problem(path):
     """Що не так із піснею для Telegram (текст) або None, якщо все гаразд."""
     p = Path(path)
     try:
-        st = p.stat()
+        st = frame.stat(p)
     except OSError:
         return "файлу немає"
     key = (str(p), st.st_size, st.st_mtime_ns)
     if key in _CACHE:
         return _CACHE[key] or None
+    import memo
+
+    saved = memo.get("sound", p)  # уже перевіряли раніше, і файл не змінився — без ffprobe
+    if saved is not None:
+        _CACHE[key] = saved
+        return saved or None
     result = _check(p)
+    if memo.get("probe", p):  # запам'ятовуємо лише повну перевірку (з ffprobe)
+        memo.put("sound", p, result or "")
     if len(_CACHE) > 2000:
         _CACHE.clear()
     _CACHE[key] = result or ""

@@ -4,8 +4,10 @@ decorate(img, kind, accent, seed) -> RGBA 800×800. Малюється втри�
 Види: theme (кольору теми), winter, spring, summer, autumn, christmas, newyear, valentine, independence, halloween.
 Лише Pillow — без додаткових бібліотек.
 """
+import io
 import math
 import random
+from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -461,11 +463,19 @@ DRAW = {"theme": _theme, "winter": _winter, "spring": _spring, "summer": _summer
 def decorate(img, kind, accent=(124, 92, 255), seed=0, square=False):
     """img — RGBA/RGB 800×800. -> RGBA 800×800 з рамкою: круглою (обкладинка пісні — Telegram показує її кругом)
     або квадратною (square=True — для картинок на кшталт підсумку тижня)."""
+    return Image.alpha_composite(img.convert("RGBA"), Image.open(io.BytesIO(_layer(kind, tuple(accent), seed, bool(square)))))
+
+
+@lru_cache(maxsize=4)
+def _layer(kind, accent, seed, square):
+    """Сама рамка (PNG). Від обкладинки вона не залежить, а малюється пів секунди — тож одна на всі пісні."""
     rnd = random.Random(seed or 7)
     with _SHAPE_LOCK:
-        _SHAPE["sq"] = bool(square)
+        _SHAPE["sq"] = square
         try:
-            lay = DRAW.get(kind, _theme)(tuple(accent), rnd).resize((S, S), Image.LANCZOS)
+            lay = DRAW.get(kind, _theme)(accent, rnd).resize((S, S), Image.LANCZOS)
         finally:
             _SHAPE["sq"] = False
-    return Image.alpha_composite(img.convert("RGBA"), lay)
+    buf = io.BytesIO()
+    lay.save(buf, "PNG", compress_level=1)
+    return buf.getvalue()

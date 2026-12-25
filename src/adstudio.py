@@ -20,6 +20,7 @@ from pathlib import Path
 
 import ads
 from applog import get_logger
+import frame
 
 log = get_logger()
 JOB = {"job": None, "msg": None}
@@ -173,6 +174,7 @@ def _draft():
     return data
 
 
+@frame.whole
 def state():
     import botconfig
 

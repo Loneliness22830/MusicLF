@@ -1,10 +1,11 @@
 """Робота з медіа через ffmpeg: стиснення відео (якщо файл понад 50 МБ) і 8D-версії пісень."""
 import os
-import shutil
 import subprocess
 import re
 import threading
 from pathlib import Path
+
+import frame
 
 # Не більше двох ffmpeg одночасно (стиснення, 8D, перекодування): ПК не «задихається».
 FF_PARALLEL = max(1, min(4, (os.cpu_count() or 2) // 2))  # 8. скільки ffmpeg разом — за ядрами ПК (1–4)
@@ -25,7 +26,7 @@ def run_ff(cmd, timeout, heavy=False):
 
 
 def ffmpeg_path():
-    return shutil.which("ffmpeg")
+    return frame.which("ffmpeg")
 
 
 def need_space(folder, size, factor=2.0, reserve=300 * 1024 ** 2):

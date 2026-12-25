@@ -16,6 +16,7 @@ import queue_extras
 from poster import BASE
 from queueutil import QUEUE_LOCK, next_free_name, rename_retry, set_target
 from scheduler import SendError, scheduled_times, send_folder, set_schedule
+import frame
 
 DRAFT = BASE / "draft"  # чернетка нового поста: файли, підпис, з якого файлу взято відео
 INFO = "draft.json"
@@ -310,6 +311,7 @@ def _plain(text):
     return re.sub(r"^[^\w«]+", "", text)
 
 
+@frame.whole
 def state(when=None, target="main", add_8d=False):
     import batchstudio as bs
     import botconfig

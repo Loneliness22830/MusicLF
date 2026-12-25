@@ -40,7 +40,7 @@ Item {
     }
     function size(n) { return n > 1e9 ? (n / 1e9).toFixed(1).replace(".", ",") + " ГБ" : Math.max(1, Math.round(n / 1e6)) + " МБ" }
     onSelChanged: { pick = ""; find = ""; App.setPref("b_sel", sel); App.freeFiles() }
-    Component.onCompleted: act("state")
+    Component.onCompleted: App.open("bs", null, r => { if (r.items) take(r) })
     Timer { id: poll; interval: 30000; onTriggered: b.act("state", {full: false}) }
     focus: true
     Keys.onDownPressed: { sel = Math.min(s.items.length - 1, sel + 1); list.positionViewAtIndex(sel, ListView.Contain) }

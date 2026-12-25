@@ -16,6 +16,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import archive
+import frame
 import library
 from applog import get_logger
 
@@ -48,24 +50,24 @@ def _settings():
     return A.load()
 
 
+@frame.whole
 def state():
     import insights
-    import stats
-    from queueutil import get_target
 
     S = _settings()
     now = datetime.now()
     items = []
-    for p in _posts():
-        f = p["folder"]
+    posts = _posts()
+    facts, full = archive.several(posts)
+    for p, a in zip(posts, facts):
         items.append({
-            "id": f.name, "dt": _iso(p["dt"]), "via": p["via"], "title": stats.summary(f),
-            "views": insights.views_of(f), "removed": insights.removed(f), "keep": (f / insights.KEEP_FILE).exists(),
-            "best": (f / ".pinned_best").exists(), "test": get_target(f) == "test", "in_chan": bool(insights.msgs(f)),
+            "id": p["folder"].name, "dt": _iso(p["dt"]), "via": p["via"], "title": a["title"],
+            "views": a["views"], "removed": a["removed"], "keep": a["keep"], "best": a["best"], "test": a["test"],
+            "in_chan": a["chan"],
         })
     st_ = __import__("appsettings").load_state()
     subs = insights.subs_series(st_)
-    return {"ok": True, "items": items, "job": JOB["job"], "msg": JOB["msg"], "tg_ok": bool(TG_OK["ok"]),
+    return {"ok": True, "items": items, "cw": not full, "job": JOB["job"], "msg": JOB["msg"], "tg_ok": bool(TG_OK["ok"]),
             "auto_del": int(S.get("channel_delete_days") or 0), "now": _iso(now),
             "subs": subs[-1][1] if subs else None, "subs_week": _subs_delta(subs, 7)}
 
@@ -78,26 +80,32 @@ def _subs_delta(subs, days):
     return subs[-1][1] - (old[-1] if old else subs[0][1])
 
 
+@frame.whole
 def covers(ids):
     import batchstudio as bs
 
     out = {}
+    posts = {p["folder"].name: p for p in _posts()}
     for pid in ids[:200]:
-        p = _find(pid)
+        p = posts.get(str(pid))
         if not p:
+            out[pid] = ""
             continue
-        songs = sorted(p["folder"].glob("*.mp3"))
-        c = bs._cover(songs[0]) if songs else ""
+        a = archive.of(p)
+        ok, c = bs.cover(p["folder"] / a["songs"][0]) if a["songs"] else (True, "")
+        if not ok:  # ще малюється — вікно спитає про цей пост за мить
+            continue
         if not c:  # без обкладинки — кадр із відео (якщо вже готовий)
-            vids = sorted(p["folder"].glob("video*.mp4"))
-            pr = bs.probe(vids[0]) if vids else None
-            if vids and pr is None:
-                bs._want_probe([vids[0]])
+            v = p["folder"] / a["video"] if a["video"] else None
+            pr = bs.probe(v) if v else None
+            if v and pr is None:
+                bs._want_probe([v])
             c = (pr or {}).get("th") or ""
         out[pid] = c
     return out
 
 
+@frame.whole
 def post(pid):
     import batchstudio as bs
     import insights
@@ -160,6 +168,7 @@ def _human(n):
     return f"{n:.1f} ГБ"
 
 
+@frame.whole
 def overview():
     """Дані для «Статистики»."""
     import appsettings as A
@@ -310,6 +319,7 @@ def handle(data):
         else:
             k.unlink(missing_ok=True)
             msg = "Пост знову прибиратиметься автоматично, як інші."
+        archive.touched(p["folder"])
     elif op == "chan":
         if not p:
             return {"ok": False, "msg": "поста вже немає"}

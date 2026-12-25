@@ -10,6 +10,7 @@ from pathlib import Path
 
 from poster import BASE, DONE, QUEUE, list_queue
 from scheduler import get_error, get_schedule
+import frame
 
 try:
     import tg_schedule
@@ -23,9 +24,14 @@ NAME_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})(?:-(\d{2}))?_")
 def _read_tags(source):
     """(назва, виконавець) із тегів mp3; порожні рядки, якщо тегів немає."""
     try:
-        from mutagen.easyid3 import EasyID3
-
         import names
+
+        if isinstance(source, str):  # файл на диску — з пам'яті, якщо він не змінився
+            import songinfo
+
+            i = songinfo.get(source)
+            return (names.fix_text((i["t"] or "").strip()), names.fix_text((i["a"] or "").strip()))
+        from mutagen.easyid3 import EasyID3
 
         tags = EasyID3(source)
         return (names.fix_text(tags.get("title", [""])[0].strip()), names.fix_text(tags.get("artist", [""])[0].strip()))
@@ -63,6 +69,9 @@ def set_song_tags(path, title, artist):
     audio["artist"] = [artist.strip()]
     audio.save()
     clear_caches()
+    import archive
+
+    archive.touched(os.path.dirname(os.path.abspath(str(path))))
 
 
 def song_key(artist, title):
@@ -71,8 +80,9 @@ def song_key(artist, title):
 
 
 def describe(folder):
-    songs = [song_title(str(s)) for s in sorted(folder.glob("*.mp3"))]
-    return {"video": (folder / "video.mp4").exists(), "songs": songs}
+    songs = [song_title(str(s)) for s in frame.glob(folder, "*.mp3")]
+    has = frame.has(folder, "video.mp4")
+    return {"video": (folder / "video.mp4").exists() if has is None else has, "songs": songs}
 
 
 @lru_cache(maxsize=4096)
@@ -121,21 +131,20 @@ def published_posts():
 
 
 def _scan_published():
+    import archive
+
     posts = []
-    if not DONE.exists():
-        return posts
-    for f in DONE.iterdir():
-        if not f.is_dir():
-            continue
-        m = NAME_RE.match(f.name)
+    for name, mtime in archive.listing():
+        f = DONE / name
+        m = NAME_RE.match(name)
         if m:
             y, mo, d, h, mi, s = m.groups()
             dt = datetime(int(y), int(mo), int(d), int(h), int(mi), int(s or 0))
             has_seconds = s is not None
         else:  # старі папки без дати в назві
-            dt = datetime.fromtimestamp(f.stat().st_mtime)
+            dt = datetime.fromtimestamp(mtime / 1e9)
             has_seconds = True
-        via = "Telegram" if (f / "tg_info.json").exists() else "бот"
+        via = "Telegram" if archive.get(f, mtime, deep=False)["tg"] else "бот"
         posts.append({"dt": dt, "via": via, "folder": f, "seconds": has_seconds and via == "бот"})
     posts.sort(key=lambda p: p["dt"], reverse=True)
     return posts
@@ -152,13 +161,20 @@ def dir_size(path, use_cache=True):
         hit = _SIZE_CACHE.get(key)
         if hit and now - hit[0] < SIZE_TTL:
             return hit[1]
-    total = 0
-    for root, _, files in os.walk(path):
-        for name in files:
-            try:
-                total += os.path.getsize(os.path.join(root, name))
-            except OSError:
-                pass
+    total, todo = 0, [str(path)]
+    while todo:  # scandir: на Windows розмір приходить разом зі списком файлів
+        try:
+            with os.scandir(todo.pop()) as it:
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            todo.append(e.path)
+                        else:
+                            total += e.stat().st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     _SIZE_CACHE[key] = (now, total)
     return total
 
@@ -182,8 +198,13 @@ def known_songs():
             if title:
                 known.setdefault(song_key(artist, title), (song_title(str(song)), when, where))
 
+    import archive
+
     for p in published_posts():
-        add(p["folder"], p["dt"], "опубліковано")
+        d = archive.of(p)
+        for name, (title, artist) in zip(d["songs"], d["tags"]):
+            if title:
+                known.setdefault(song_key(artist, title), (f"{artist} — {title}" if artist else title, p["dt"], "опубліковано"))
     for f in list_queue():
         add(f, get_schedule(f), "у черзі")
     if tg_schedule:
@@ -237,7 +258,8 @@ def check_uploads(videos, songs):
     return warnings
 
 
-def collect(now=None):
+def collect(now=None, sizes=True):
+    """sizes=False — без підрахунку розміру папок (обхід усього архіву): екрану очікування він не потрібен."""
     now = now or datetime.now()
     posts = published_posts()
     today = now.date()
@@ -296,6 +318,8 @@ def collect(now=None):
         ),
     )
 
+    if not sizes:
+        return data
     # диск
     usage = shutil.disk_usage(BASE)
     data.update(
@@ -328,12 +352,15 @@ def loose_key(artist, title, channel_artist=""):
 def real_artist(path, channel_artist=""):
     """Справжній виконавець пісні: з тегу, а якщо там назва каналу — з назви («Виконавець - Назва»)."""
     title, artist = song_tags(str(path))
+    return _artist_of(title, artist, Path(str(path)).stem, channel_artist)
+
+
+def _artist_of(title, artist, stem, channel_artist=""):
     if artist and artist.strip().lower() != (channel_artist or "").strip().lower():
         return artist.strip()
     for sep in (" — ", " – ", " - "):
         if sep in (title or ""):
             return title.split(sep, 1)[0].strip()
-    stem = Path(str(path)).stem
     for sep in (" — ", " – ", " - "):
         if sep in stem:
             return stem.split(sep, 1)[0].strip()
@@ -350,15 +377,20 @@ def published_index(channel_artist=""):
     hit = _KNOWN_CACHE.get(key)
     if hit and hit[0] == sig:
         return hit[1]
-    songs, artists = {}, {}
-    for p in published_posts():  # від найновіших: перший запис — найсвіжіший
-        for song in p["folder"].glob("*.mp3"):
-            title, artist = song_tags(str(song))
-            k = loose_key(artist, title or song.stem, channel_artist)
+    import archive
+
+    songs, artists, posts = {}, {}, published_posts()
+    facts, full = archive.several(posts, 0.8 if frame.active() else 3600)
+    for p, d in zip(posts, facts):  # від найновіших: перший запис — найсвіжіший
+        for name, (title, artist) in zip(d["songs"], d["tags"]):
+            k = loose_key(artist, title or name[:-4], channel_artist)
             if k:
                 songs.setdefault(k, p["dt"])
-            a = real_artist(song, channel_artist).lower()
+            a = _artist_of(title, artist, name[:-4], channel_artist).lower()
             if a:
                 artists.setdefault(a, p["dt"])
-    _KNOWN_CACHE[key] = (sig, (songs, artists))
+    if full:
+        _KNOWN_CACHE[key] = (sig, (songs, artists))
+    else:  # архів читається вперше — вікно допитає за мить
+        frame.mark("cw")
     return songs, artists

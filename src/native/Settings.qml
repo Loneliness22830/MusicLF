@@ -40,7 +40,7 @@ Item {
         return f.show.split("&").every(p => { if (p === "@pin") return live.pin; if (p[0] === "!") return !vals[p.slice(1)]; if (p.includes("~")) { const [a, b] = p.split("~"); return b.split(",").includes(String(vals[a])) } if (p.includes("=")) { const [a, b] = p.split("="); return String(vals[a]) === b } return !!vals[p] })
     }
     function edited(s) { return !!vals && s.cards.some(c => c.fields.some(f => f.key in defs && f.key !== "paused" && JSON.stringify(vals[f.key]) !== JSON.stringify(defs[f.key]))) }
-    Component.onCompleted: load()
+    Component.onCompleted: App.open("ss", null, take)
     Timer { id: poll; interval: 900; onTriggered: App.call("ss", {op: "state"}, w.take) }
     Connections { target: backend
         function onFilesPicked(json) { const p = JSON.parse(json), f = w.file; w.file = ""

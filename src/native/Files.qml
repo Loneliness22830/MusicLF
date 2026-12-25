@@ -36,7 +36,7 @@ Item {
     onSortChanged: { App.setPref("fv_sort", sort); if (s) fill() }
     onDescChanged: { App.setPref("fv_desc", desc); if (s) fill() }
     onMuteChanged: if (s) fill()
-    Component.onCompleted: act("state")
+    Component.onCompleted: App.open("fv", null, r => { if (r.videos) take(r) })
     Connections { target: App; function onRefresh() { act("state") } }
     Timer { id: poll; interval: 30000; onTriggered: if (interval < 2000) f.act("probe"); else f.act("state") }
 

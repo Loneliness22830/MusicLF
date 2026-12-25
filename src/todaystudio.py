@@ -10,6 +10,7 @@ import queue_extras
 from poster import BASE, list_queue
 from queueutil import QUEUE_LOCK, find_by_uid, get_target, post_uid
 from scheduler import get_error, get_schedule, set_schedule
+import frame
 
 RUN = jobs.Runner("Сьогодні")
 DAYS_FULL = ["Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота", "Неділя"]
@@ -128,7 +129,7 @@ _TITLES = {}
 def _title(folder):
     """Назва першої пісні; виконавець — лише якщо це не сам канал. Теги читаються раз, поки папка не змінилась."""
     try:
-        key = (str(folder), Path(folder).stat().st_mtime_ns)
+        key = (str(folder), frame.stat(folder).st_mtime_ns)
     except OSError:
         return ""
     if key not in _TITLES:
@@ -296,6 +297,7 @@ def _week(now):
             "no_time": sum(1 for d in sched.values() if not d)}
 
 
+@frame.whole
 def state():
     S, now = A.load(), datetime.now()
     out = {"ok": True, "now": int(now.timestamp() * 1000), "day": f"{DAYS_FULL[now.weekday()]}, {now.day} {MONTHS[now.month - 1]}",

@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import library
+import frame
 
 REFRESH_KEY = "fv_refresh"
 
@@ -23,6 +24,7 @@ def _rel_path(rel, kinds=("video", "music")):
     return None
 
 
+@frame.whole
 def state():
     import batchstudio as bs
 

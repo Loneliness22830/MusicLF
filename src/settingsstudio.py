@@ -20,6 +20,7 @@ from pathlib import Path
 
 import appsettings as A
 from applog import get_logger
+import frame
 
 log = get_logger()
 JOB = {"job": None, "msg": None}
@@ -608,6 +609,7 @@ def _values():
     return S
 
 
+@frame.whole
 def state(with_schema=True):
     out = {"ok": True, "values": _values(), "defaults": {k: v for k, v in A.DEFAULTS.items() if k != "pin_hash"},
            "extra": extra(), "job": JOB["job"], "msg": JOB["msg"]}

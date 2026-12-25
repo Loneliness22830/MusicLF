@@ -28,7 +28,7 @@ Item {
         x = Math.max(0, Math.round(x / 1000)); const d = Math.floor(x / 86400); x -= d * 86400
         return (d ? d + " дн. " : "") + App.p2(Math.floor(x / 3600)) + ":" + App.p2(Math.floor(x / 60) % 60) + (d ? "" : ":" + App.p2(x % 60))
     }
-    Component.onCompleted: act("state")
+    Component.onCompleted: App.open("td", null, r => { if (r.week !== undefined) take(r) })
     Connections { target: App; function onRefresh() { if (t.s && !t.s.job) t.act("state") } }
     Timer { id: poll; interval: 20000; onTriggered: t.act("state") }
     Timer { interval: 1000; running: true; repeat: true; onTriggered: { t.now = Date.now(); if (t.nx) { const d = Math.round((t.nx.ts - t.now - t.skew) / 1000); if (d === -3 || d === -20) t.act("state") } } }

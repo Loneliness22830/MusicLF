@@ -17,6 +17,14 @@ T0 = time.time()
 
 def _paths():
     os.chdir(ROOT)
+    try:  # .exe щоразу розбирав би всі .py наново — хай зберігає готове. Окремо для кожної версії, щоб старе не прижилось
+        import hashlib
+
+        raw = b"".join((ROOT / n).read_bytes() for n in ("files_check.py", "whatsnew.py"))
+        sys.pycache_prefix = str(ROOT / "__pycache__" / hashlib.sha1(raw).hexdigest()[:10])
+        sys.dont_write_bytecode = False
+    except OSError:
+        pass
     for p in (str(HERE), str(ROOT)):
         if p not in sys.path:
             sys.path.insert(0, p)
@@ -37,6 +45,67 @@ def gate_name():
     import hashlib
 
     return "musiclf-" + hashlib.sha1(str(ROOT).lower().encode()).hexdigest()[:12]
+
+
+PID = ROOT / "native.pid"
+
+
+def _same_program(pid):
+    """Чи цей процес — справді ця програма (номер міг дістатися чужій)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.restype = wintypes.HANDLE
+            h = k.OpenProcess(0x1000, False, pid)  # лише запитати назву
+            if not h:
+                return False
+            buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            ok = k.QueryFullProcessImageNameW(wintypes.HANDLE(h), 0, buf, ctypes.byref(n))
+            k.CloseHandle(wintypes.HANDLE(h))
+            return bool(ok) and os.path.normcase(buf.value) == os.path.normcase(sys.executable)
+        return str(HERE / "main.py").encode() in Path(f"/proc/{pid}/cmdline").read_bytes() or b"native/main.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except (OSError, ValueError):
+        return False
+
+
+def _alive(probe, wait=6.0):
+    """Відкрита копія прочитала наше «покажись»? (вона одразу закриває розмову)"""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if probe.state() == probe.LocalSocketState.UnconnectedState or probe.waitForDisconnected(200):
+            return True
+    return False
+
+
+def _replace_stuck():
+    """Попередня копія висить і не відповідає: без цього програма «не відкривалась», доки не перезапустиш ПК.
+    -> True, якщо її закрито і можна запускатися."""
+    from PySide6.QtWidgets import QMessageBox
+
+    try:
+        pid = int(PID.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        pid = 0
+    known = pid and pid != os.getpid() and _same_program(pid)
+    print(f"попередня копія не відповідає (процес {pid})", flush=True)
+    box = QMessageBox(QMessageBox.Icon.Warning, "Music L.F.", "Програма вже запущена, але не відповідає.")
+    box.setInformativeText("Можна закрити ту копію й відкрити програму заново. Черга, розклад і налаштування збережені на диску."
+                           if known else "Зачекай хвилину й відкрий ще раз. Якщо не допоможе — закрий MusicLF-PC.exe в диспетчері завдань (Ctrl+Shift+Esc).")
+    again = box.addButton("Закрити й відкрити заново", QMessageBox.ButtonRole.AcceptRole) if known else None
+    box.addButton("Зачекати" if known else "Зрозуміло", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if again is None or box.clickedButton() is not again or not _same_program(pid):
+        return False
+    try:
+        os.kill(pid, 15 if sys.platform == "win32" else 9)
+    except OSError as e:
+        print(f"не вдалося закрити: {e}", flush=True)
+        return False
+    time.sleep(1.2)
+    return True
 
 
 def _first_run(br):
@@ -100,6 +169,17 @@ def _dark_title(window, color, dark):
         pass
 
 
+def _old_bytecode():
+    """Готовий код попередніх версій більше не потрібен."""
+    import shutil
+
+    keep = Path(sys.pycache_prefix or "").name
+    if keep:
+        for d in (ROOT / "__pycache__").iterdir():
+            if d.is_dir() and d.name != keep:
+                shutil.rmtree(d, ignore_errors=True)
+
+
 def _start_engine(notice, ready):
     """Планувальник і чат з ботом — у фоні, щоб вікно з'явилось одразу. Якщо ще працює стара програма,
     пости публікує вона; щойно її закриють — беремо роботу на себе. Двічі той самий пост не вийде."""
@@ -141,6 +221,7 @@ def _start_engine(notice, ready):
 
         chatbot.start_background()
         tg_schedule.archive_past()
+        _old_bytecode()
     except Exception:
         log.exception("Нова програма: планувальник не запустився")
 
@@ -164,7 +245,7 @@ def _check():
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())
-        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "service", "tagger", "numpy", "telethon", "ssl"):
+        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
             try:
                 __import__(m)
             except Exception as e:
@@ -235,10 +316,18 @@ def main():
         if "--hidden" not in sys.argv:
             probe.write(f"page:{want}".encode() if want else b"hide" if "--hide" in sys.argv else b"show")
             probe.waitForBytesWritten(400)
-        return 0
+            if not _alive(probe) and "--hide" not in sys.argv and _replace_stuck():
+                probe.abort()
+                probe = None
+        if probe is not None:
+            return 0
     QLocalServer.removeServer(name)
     gate = QLocalServer()
     gate.listen(name)
+    try:
+        PID.write_text(str(os.getpid()), encoding="ascii")
+    except OSError:
+        pass
 
     for f in sorted((HERE / "fonts").glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(f))
@@ -385,25 +474,24 @@ def main():
     # сповіщення Windows: пост вийшов або щось не вийшло
     watch = {"w": None}
 
-    def events():
-        try:
-            if watch["w"] is None:
-                watch["w"] = desktop.EventWatcher()
-                return
-            note = desktop.notify_text(watch["w"].new())
-            if note and desktop.notify_enabled():
-                tray.showMessage(note[0], note[1], icon, 7000)
-        except Exception:
-            pass
+    def events():  # журнал читається у фоні: вікно не чекає диска
+        if watch["w"] is None:
+            watch["w"] = desktop.EventWatcher()
+            return None
+        note = desktop.notify_text(watch["w"].new())
+        return note if note and desktop.notify_enabled() else None
+
+    def every():
+        br.later(events, lambda note: note and tray.showMessage(note[0], note[1], icon, 7000))
+        br.look()
 
     beat = QTimer()
-    beat.timeout.connect(events)
-    beat.timeout.connect(br.relook)
+    beat.timeout.connect(every)
     br.themeChanged.connect(lambda: _dark_title(win, QColor(br.theme["side"]), br.theme["mode"] == "dark"))
     beat.start(30000)
 
     def new_version(version):
-        br.relook()
+        br.look()
         if not br.shown:
             tray.showMessage("Є нова версія Music L.F.", "Відкрий програму, щоб побачити, що змінилось, і оновити.", icon, 8000)
 
@@ -424,6 +512,7 @@ def main():
     print(f"вікно за {time.time() - T0:.1f} с", flush=True)
     app._keep = (engine, br, tray, menu, gate, beat, relay)  # щоб Python не прибрав їх раніше
     code = app.exec()
+    br.savePrefs()
     try:
         import memo
 

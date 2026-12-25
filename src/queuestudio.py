@@ -10,6 +10,7 @@ from pathlib import Path
 
 import library
 from applog import get_logger
+import frame
 
 log = get_logger()
 JOB = {"job": None, "msg": None}
@@ -26,7 +27,7 @@ def _songs(folder):
     import sender
 
     out = []
-    for s in sorted(Path(folder).glob("*.mp3")):
+    for s in frame.glob(folder, "*.mp3"):
         if ".tmp." in s.name:
             continue
         try:
@@ -39,12 +40,9 @@ def _songs(folder):
 
 
 def _dur(path):
-    try:
-        from mutagen.mp3 import MP3
+    import songinfo
 
-        return int(MP3(str(path)).info.length)
-    except Exception:
-        return 0
+    return int(songinfo.get(path)["d"])
 
 
 def _post(folder, kind, dt, now):
@@ -54,9 +52,11 @@ def _post(folder, kind, dt, now):
     from queueutil import get_target, post_uid
     from scheduler import get_error
 
-    vids = sorted(Path(folder).glob("video*.mp4"))
+    vids = frame.glob(folder, "video*.mp4")
     v = vids[0] if vids else None
     try:
+        if frame.has(folder, "caption.txt") is False:
+            raise FileNotFoundError
         cap_file = (Path(folder) / "caption.txt").read_text(encoding="utf-8").strip()
     except OSError:
         cap_file = ""
@@ -77,6 +77,7 @@ def _post(folder, kind, dt, now):
     }
 
 
+@frame.whole
 def state():
     from poster import list_queue
     from scheduler import get_schedule

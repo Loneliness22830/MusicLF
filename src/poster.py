@@ -1,7 +1,9 @@
 import asyncio
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
+import frame
 
 
 # ====== ВПИШИ СВОЄ ======
@@ -15,9 +17,14 @@ QUEUE = BASE / "queue"
 DONE = BASE / "done"
 
 
+@frame.once(copy=list)
 def list_queue():
-    QUEUE.mkdir(exist_ok=True)
-    return sorted(p for p in QUEUE.iterdir() if p.is_dir() and p.name.isdigit())
+    try:
+        with os.scandir(QUEUE) as it:  # тип запису вже відомий зі списку — окремо кожну папку не питаємо
+            return [QUEUE / n for n in sorted(e.name for e in it if e.name.isdigit() and e.is_dir())]
+    except FileNotFoundError:
+        QUEUE.mkdir(exist_ok=True)
+        return []
 
 
 def renumber_queue():

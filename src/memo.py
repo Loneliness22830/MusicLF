@@ -6,7 +6,6 @@ import json
 import os
 import threading
 import time
-from pathlib import Path
 
 from poster import BASE
 
@@ -32,11 +31,29 @@ def _load():
 
 def key(kind, path):
     """Ключ для файлу: зміниться, щойно файл змінять (розмір чи час)."""
+    import frame
+
     try:
-        st = os.stat(path)
+        st = frame.stat(path)
     except OSError:
         return None
-    return f"{kind}|{Path(path).resolve()}|{st.st_size}|{st.st_mtime_ns}"
+    return key_of(kind, path, st.st_size, st.st_mtime_ns)
+
+
+def key_of(kind, path, size, mtime_ns):
+    """Той самий ключ, коли розмір і час уже відомі."""
+    return f"{kind}|{os.path.abspath(path)}|{size}|{mtime_ns}"
+
+
+def raw(k):
+    """Значення за готовим ключем (коли файл уже перевірено)."""
+    with _LOCK:
+        return _load().get(k)
+
+
+def raw_put(k, value):
+    with _LOCK:
+        _store(k, value)
 
 
 def get(kind, path):
@@ -52,17 +69,21 @@ def put(kind, path, value):
     if k is None:
         return
     with _LOCK:
-        data = _load()
-        data[k] = value
-        if len(data) > MAX_ITEMS:  # найстаріші записи — геть
-            for old in list(data)[: len(data) - MAX_ITEMS]:
-                data.pop(old, None)
-        if not _DIRTY["since"]:
-            _DIRTY["since"] = time.time()
-        if time.time() - _DIRTY["since"] >= SAVE_EVERY:
-            flush()
-        else:
-            _schedule_flush()
+        _store(k, value)
+
+
+def _store(k, value):
+    data = _load()
+    data[k] = value
+    if len(data) > MAX_ITEMS:  # найстаріші записи — геть
+        for old in list(data)[: len(data) - MAX_ITEMS]:
+            data.pop(old, None)
+    if not _DIRTY["since"]:
+        _DIRTY["since"] = time.time()
+    if time.time() - _DIRTY["since"] >= SAVE_EVERY:
+        flush()
+    else:
+        _schedule_flush()
 
 
 _TIMER = {"t": None}

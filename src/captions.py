@@ -7,6 +7,7 @@
 import re
 from datetime import datetime
 from pathlib import Path
+import frame
 
 DAYS = ["понеділок", "вівторок", "середа", "четвер", "п'ятниця", "субота", "неділя"]
 HELP = [
@@ -65,7 +66,7 @@ def _songs(folder):
     out = []
     import spotify
 
-    for p in sorted(Path(folder).glob("*.mp3")) if folder else []:
+    for p in frame.glob(folder, "*.mp3") if folder else []:
         artist, title = spotify._tags(p)
         if not title:
             stem = p.stem
@@ -85,26 +86,11 @@ GENRE_MAP = {  # часті англійські жанри -> як писати
 }
 
 
-_GENRES = {}
-
-
 def _song_genres(song):
     """Жанри з тегів пісні (кеш за розміром і часом зміни файлу: підпис рахується часто)."""
-    try:
-        st_ = song.stat()
-    except OSError:
-        return []
-    key = (str(song), st_.st_size, st_.st_mtime_ns)
-    if key not in _GENRES:
-        try:
-            from mutagen.easyid3 import EasyID3
+    import songinfo
 
-            _GENRES[key] = list(EasyID3(str(song)).get("genre", []))
-        except Exception:
-            _GENRES[key] = []
-        if len(_GENRES) > 2000:
-            _GENRES.clear()
-    return _GENRES[key]
+    return songinfo.get(song)["g"]
 
 
 # 49. Групи жанрів для «свого підпису під жанр»
@@ -121,7 +107,7 @@ GENRE_GROUPS = {
 
 def genre_group(folder):
     """Група жанру поста за тегами пісень (перша, що збіглася) або ""."""
-    for song in sorted(Path(folder).glob("*.mp3")):
+    for song in frame.glob(folder, "*.mp3"):
         for g in _song_genres(song):
             low = g.lower()
             for key, (_, words) in GENRE_GROUPS.items():
@@ -135,7 +121,7 @@ def _genre_tags(folder):
     if folder is None:
         return []
     out = []
-    for song in sorted(Path(folder).glob("*.mp3")):
+    for song in frame.glob(folder, "*.mp3"):
         genres = _song_genres(song)
         for g in genres:
             for part in re.split(r"[/;,]", g):

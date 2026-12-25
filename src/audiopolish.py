@@ -49,12 +49,9 @@ def polish(path, settings, timeout=600):
 
 def bitrate(path):
     """Бітрейт mp3 у кбіт/с або 0."""
-    try:
-        from mutagen.mp3 import MP3
+    import songinfo
 
-        return int((MP3(str(path)).info.bitrate or 0) / 1000)
-    except Exception:
-        return 0
+    return int(songinfo.get(path)["b"] / 1000)
 
 
 def size_ok(path):

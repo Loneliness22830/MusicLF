@@ -9,7 +9,6 @@ state.json: службові дані планувальника (скільки
 коли надсилався дайджест). Це не налаштування, їх не треба чіпати.
 """
 import copy
-import os
 import json
 import re
 import threading
@@ -18,6 +17,7 @@ from datetime import time as dtime
 
 from fsutil import atomic_write_text, read_json_safe
 from poster import BASE
+import frame
 
 SETTINGS_FILE = BASE / "settings.json"
 STATE_FILE = BASE / "state.json"
@@ -537,7 +537,7 @@ def load():
     """Налаштування (перевірені). Поки файл не змінився — без повторного читання й перевірки:
     панель викликає load() десятки разів за одне перемальовування."""
     try:
-        st_ = os.stat(SETTINGS_FILE)
+        st_ = frame.stat(SETTINGS_FILE)
         key = (st_.st_ino, st_.st_mtime_ns, st_.st_size)
     except OSError:
         key = None

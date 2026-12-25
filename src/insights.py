@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import archive
+
 MSGS_FILE = "msgs.json"
 VIEWS_FILE = "views.json"
 REMOVED_FILE = "removed.json"
@@ -61,12 +63,13 @@ def refresh(posts=None, days=21, limit=80):
             vals = [got.get(i, 0) for i in ids]
             if vals:
                 (Path(folder) / VIEWS_FILE).write_text(json.dumps({"views": max(vals), "at": now}), encoding="utf-8")
+                archive.touched(folder)
                 done += 1
     return done, err
 
 
 def with_views(posts):
-    return [(p, v) for p in posts for v in [views_of(p["folder"])] if v is not None]
+    return [(p, v) for p in posts for v in [archive.of(p)["views"]] if v is not None]
 
 
 # ---------------------------------------------------------------------
@@ -95,12 +98,12 @@ def artists(posts, channel_artist="", n=10):
 
     count, views = Counter(), defaultdict(list)
     for p in posts:
-        songs = sorted(Path(p["folder"]).glob("*.mp3"))
-        name = stats.real_artist(songs[0], channel_artist) if songs else ""
+        d = archive.of(p)
+        name = stats._artist_of(*d["tags"][0], d["songs"][0][:-4], channel_artist) if d["songs"] else ""
         if not name:
             continue
         count[name] += 1
-        v = views_of(p["folder"])
+        v = d["views"]
         if v is not None:
             views[name].append(v)
     return [(a, c, (sum(views[a]) / len(views[a])) if views[a] else None) for a, c in count.most_common(n)]
@@ -115,7 +118,7 @@ def weekly(posts, weeks=12, now=None):
         a = start - timedelta(weeks=k)
         b = a + timedelta(weeks=1)
         mine = [p for p in posts if a <= p["dt"] < b]
-        rows.append((a, len(mine), sum(views_of(p["folder"]) or 0 for p in mine)))
+        rows.append((a, len(mine), sum(archive.of(p)["views"] or 0 for p in mine)))
     return rows
 
 
@@ -254,6 +257,7 @@ def remove_from_channel(folder):
             raise RuntimeError(f"бот: {e}; акаунт: {e2}")
     (Path(folder) / REMOVED_FILE).write_text(json.dumps({"at": datetime.now().isoformat(timespec="minutes")}),
                                              encoding="utf-8")
+    archive.touched(folder)
     try:
         from applog import get_logger
 
@@ -293,6 +297,7 @@ def auto_delete(settings, posts=None, now=None):
                 pass
         except Exception as e:
             (f / KEEP_FILE).write_text(f"не вдалося: {e}"[:300], encoding="utf-8")  # не пробуємо щогодини
+            archive.touched(f)
             from applog import get_logger
 
             get_logger().warning("Автовидалення поста %s: %s", f.name, e)
@@ -322,6 +327,7 @@ def pin_best_of_week(posts=None, now=None):
     tgrun.run(go)
     try:  # закріплений найкращий — автовидалення його не чіпає
         (Path(p["folder"]) / ".pinned_best").write_text(datetime.now().strftime("%Y-%m-%d"), encoding="utf-8")
+        archive.touched(p["folder"])
     except OSError:
         pass
     return f"📌 Закріплено найкращий пост тижня ({p['dt']:%d.%m}, {v} переглядів)"

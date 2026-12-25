@@ -15,7 +15,7 @@ Item {
     readonly property var cur: dk ? dk.track : null
     readonly property string key: src + "|" + flt + "|" + sort
     readonly property var sorts: [{k: "list", t: "Як у списку"}, {k: "title", t: "Назва А–Я"}, {k: "artist", t: "Виконавець А–Я"}, {k: "long", t: "Довші спершу"}, {k: "short", t: "Коротші спершу"}, {k: "rev", t: "Навпаки"}]
-    function load() { loaded = false; App.call("pl", {op: "state", src: src}, r => { if (r.ok && r.src === src) take(r) }) }
+    function load() { loaded = false; App.open("pl", {src: src}, r => { if (r.ok && r.src === src) take(r) }) }
     function take(r) { items = r.items; loaded = true; ask = ""; fill() }
     function fill() {
         const f = find.toLowerCase(), c = (a, b) => a.localeCompare(b, "uk")
@@ -25,11 +25,12 @@ Item {
     }
     function play(i) { const t = view[i]; if (cur && t && cur.u === t.u) dk.toggle(); else App.playList(view, i, key) }
     function sure(t) { return t.k === "queue" && t.n <= 1 ? "Це єдина пісня поста. Видалити?" : t.k === "done" ? "Прибрати з архіву? У каналі пісня лишиться" : "Видалити в кошик на тиждень?" }
-    onSrcChanged: { App.setPref("pl_src", src); load() }
+    onSrcChanged: { App.setPref("pl_src", src); if (up) load() }
     onFltChanged: { App.setPref("pl_flt", flt); fill() }
     onSortChanged: { App.setPref("pl_sort", sort); fill() }
     onFindChanged: fill()
-    Component.onCompleted: { load(); forceActiveFocus() }
+    property bool up: false
+    Component.onCompleted: { up = true; load(); forceActiveFocus() }
     focus: true
     Keys.onSpacePressed: if (dk && dk.track) dk.toggle(); else play(0)
     Keys.onPressed: e => { if (!dk || !dk.track) return; const sh = e.modifiers & Qt.ShiftModifier

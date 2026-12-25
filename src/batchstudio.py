@@ -8,6 +8,7 @@
 import hashlib
 import random
 import threading
+import os
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import appsettings as A
 import library
 from applog import get_logger
+import frame
 
 log = get_logger()
 _LOCK = threading.RLock()
@@ -66,7 +68,7 @@ def prefetch_sound(paths):
 
 def _probe_key(path):
     try:
-        return (str(path), Path(path).stat().st_mtime_ns)
+        return (str(path), frame.stat(path).st_mtime_ns)
     except OSError:
         return None
 
@@ -512,22 +514,61 @@ def _song_row(s):
             "d": int(s.get("dur") or 0), "e8": bool(s.get("is8d")), "u": _reg(s["path"]), "m": s.get("mtime", 0)}
 
 
-_COVERS = {}
+_COV = {"todo": {}, "t": None, "bad": set()}
+
+
+def cover(path):
+    """-> (чи відомо остаточно, адреса обкладинки або «»). У новому вікні неготова малюється у фоні."""
+    import tagger
+
+    try:
+        ok, th = tagger.thumb_ready(path)
+        if not ok and frame.LAZY["covers"]:
+            return not _want_cover(str(path)), ""
+        if not ok:
+            th = tagger.thumb_file(path)
+        return True, _reg(th) if th else ""
+    except Exception:
+        return True, ""
 
 
 def _cover(path):
-    key = _probe_key(path)
-    if key is None:
-        return ""
-    if key not in _COVERS:
-        try:
-            import tagger
+    """Обкладинка пісні для списку. Ще неготова — «» і позначка «cw» (вікно допитає згодом)."""
+    ok, url = cover(path)
+    if not ok:
+        frame.mark("cw")
+    return url
 
-            th = tagger.thumb_file(path)
-            _COVERS[key] = _reg(th) if th else ""
+
+def _want_cover(path):
+    with _LOCK:
+        if path in _COV["bad"]:
+            return False
+        _COV["todo"].setdefault(path, True)
+        if _COV["t"] is None:
+            _COV["t"] = threading.Thread(target=_cover_worker, name="mlf-covers", daemon=True)
+            _COV["t"].start()
+    return True
+
+
+def _cover_worker():
+    import tagger
+
+    while True:
+        with _LOCK:
+            path = next(iter(_COV["todo"]), None)
+            if path is None:
+                _COV["t"] = None
+                return
+        try:
+            done = tagger.thumb_file(path) or tagger.thumb_ready(path)[0]
         except Exception:
-            _COVERS[key] = ""
-    return _COVERS[key]
+            done = False
+        with _LOCK:
+            _COV["todo"].pop(path, None)
+            if not done:  # картинка зіпсована — не питаємо щосекунди
+                _COV["bad"].add(path)
+        time.sleep(0.01)  # вікно й публікація — важливіші
 
 
 def _drop_silent():
@@ -548,6 +589,7 @@ def _drop_silent():
         STATE["rev"] += 1
 
 
+@frame.whole
 def state(S=None, full=True):
     S = S or A.load()
     _lib0 = library.scan()
@@ -574,7 +616,7 @@ def state(S=None, full=True):
         "videos": [{"rel": v["rel"], "name": v["name"], "size": v["size"], "u": _reg(v["path"]), "m": v.get("mtime", 0)}
                    for v in videos],
         "songs": [dict(_song_row(s), c=_cover(s["path"]) if k < 200 else "") for k, s in enumerate(songs)],
-        "sounds": [{"p": str(Path(x["path"]).resolve()), "t": x["title"], "a": x["artist"], "d": x["dur"], "n": x["name"],
+        "sounds": [{"p": os.path.abspath(x["path"]), "t": x["title"], "a": x["artist"], "d": x["dur"], "n": x["name"],
                     "u": _reg(x["path"]), "c": _cover(x["path"]) if str(x["path"]).lower().endswith(".mp3") else ""}
                    for x in sounds],
         "probe": {v["rel"]: probe(v["path"]) for v in videos},
@@ -744,6 +786,4 @@ def reset():
 def gc_probe():
     if len(_PROBE) > 3000:
         _PROBE.clear()
-    if len(_COVERS) > 3000:
-        _COVERS.clear()
 

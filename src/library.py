@@ -23,6 +23,7 @@ from pathlib import Path
 from applog import get_logger
 from poster import BASE, list_queue
 from queueutil import QUEUE_LOCK, next_free_name, set_target
+import frame
 
 log = get_logger()
 
@@ -45,12 +46,21 @@ _FP = {}  # (шлях, розмір, час) -> відбиток файлу
 # =====================================================================
 #  Папки
 # =====================================================================
+_DIRS = {}
+
+
+@frame.once()
 def _find_dir(names, create=True):
-    """Папка з однією з назв (без урахування регістру: Video, VIDEO…)."""
+    """Папка з однією з назв (без урахування регістру: Video, VIDEO…). Знайдену пам'ятаємо, поки вона є."""
+    was = _DIRS.get((BASE, names))
+    if was is not None and was.is_dir():
+        return was
     try:
-        for child in sorted(BASE.iterdir()):
-            if child.is_dir() and child.name.lower() in names:
-                return child
+        with os.scandir(BASE) as it:
+            got = sorted(e.name for e in it if e.name.lower() in names and e.is_dir())
+        if got:
+            _DIRS[(BASE, names)] = BASE / got[0]
+            return BASE / got[0]
     except OSError:
         pass
     d = BASE / names[0]
@@ -312,24 +322,33 @@ def _id3_len(head):
     return 0
 
 
-def fingerprint(path):
+def fingerprint(path, size=None, mtime_ns=None):
     """Відбиток вмісту: однаковий для копій файлу. Для mp3 теги не враховуються,
     тож пісня з черги (з уже зміненими тегами) впізнається як та сама."""
+    import memo
+
     p = Path(path)
-    try:
-        st = p.stat()
-    except OSError:
-        return None
-    key = (str(p), st.st_size, st.st_mtime_ns)
+    if mtime_ns is None:
+        try:
+            st = frame.stat(p)
+        except OSError:
+            return None
+        size, mtime_ns = st.st_size, st.st_mtime_ns
+    key = (str(p), size, mtime_ns)
     if key in _FP:
         return _FP[key]
+    note = memo.key_of("fp", p, size, mtime_ns)
+    saved = memo.raw(note)  # між запусками: інакше щоразу по 256 КБ з кожного відео й пісні
+    if saved:
+        _FP[key] = saved
+        return saved
     try:
         with open(p, "rb") as f:
             head = f.read(10)
             start = _id3_len(head) if p.suffix.lower() == ".mp3" else 0
-            end = st.st_size
-            if p.suffix.lower() == ".mp3" and st.st_size > 128:
-                f.seek(st.st_size - 128)
+            end = size
+            if p.suffix.lower() == ".mp3" and size > 128:
+                f.seek(size - 128)
                 if f.read(3) == b"TAG":
                     end -= 128
             f.seek(start)
@@ -340,6 +359,7 @@ def fingerprint(path):
     if len(_FP) > 20000:
         _FP.clear()
     _FP[key] = fp
+    memo.raw_put(note, fp)
     return fp
 
 
@@ -383,15 +403,24 @@ def _natural(name):
 
 
 def _files(root, exts):
-    out = []
-    if not root.is_dir():
-        return out
-    for p in root.rglob("*"):
-        name = p.name
-        if name.startswith((".", "~$")) or name.lower().endswith(SKIP_SUFFIX) or ".tmp." in name.lower():
+    """[(шлях, stat)] з папки й підпапок. На Windows розмір і час приходять разом зі списком — без окремих звернень."""
+    out, todo = [], [str(root)]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as it:
+                for e in it:
+                    low = e.name.lower()
+                    if e.is_dir():
+                        if not e.is_symlink():
+                            todo.append(e.path)
+                    elif (not low.startswith((".", "~$")) and not low.endswith(SKIP_SUFFIX) and ".tmp." not in low
+                          and os.path.splitext(low)[1] in exts):
+                        try:
+                            out.append((Path(e.path), e.stat()))
+                        except OSError:
+                            continue
+        except OSError:
             continue
-        if p.suffix.lower() in exts and p.is_file():
-            out.append(p)
     return out
 
 
@@ -427,17 +456,13 @@ def scan(now=None, fresh=False):
     res = {"videos": [], "songs": [], "busy": [], "dirs": (vdir, mdir)}
     with _LOCK:
         for kind, root, exts in (("video", vdir, VIDEO_EXT), ("song", mdir, MUSIC_EXT)):
-            for p in _files(root, exts):
-                try:
-                    st = p.stat()
-                except OSError:
-                    continue
+            for p, st in _files(root, exts):
                 if now - st.st_mtime < FRESH or st.st_size == 0:
                     res["busy"].append(p.name)  # ще копіюється
                     continue
                 item = {
                     "rel": p.relative_to(BASE).as_posix(), "path": p, "name": p.name, "size": st.st_size,
-                    "mtime": st.st_mtime, "kind": kind, "artist": "", "title": p.stem, "dur": 0,
+                    "mtime": st.st_mtime, "ns": st.st_mtime_ns, "kind": kind, "artist": "", "title": p.stem, "dur": 0,
                     "is8d": kind == "song" and is_8d(p.name),
                 }
                 if kind == "song":
@@ -452,14 +477,23 @@ def scan(now=None, fresh=False):
 
 def future_files():
     """Файли майбутніх постів: черга і відкладені в Telegram."""
+    return [p for p, _ in _future()]
+
+
+def _future():
+    """[(шлях, stat)] — зі списків папок, без окремого звернення до кожного файлу."""
     out = []
     folders = list(list_queue())
-    sched = BASE / "scheduled"
-    if sched.is_dir():
-        folders += [f for f in sched.iterdir() if f.is_dir()]
+    try:
+        with os.scandir(BASE / "scheduled") as it:
+            folders += [BASE / "scheduled" / e.name for e in it if e.is_dir()]
+    except OSError:
+        pass
     for f in folders:
         try:
-            out += [p for p in f.iterdir() if p.suffix.lower() in VIDEO_EXT | MUSIC_EXT and p.is_file()]
+            with os.scandir(f) as it:
+                out += [(f / e.name, e.stat()) for e in it
+                        if os.path.splitext(e.name)[1].lower() in VIDEO_EXT | MUSIC_EXT and e.is_file()]
         except OSError:
             pass
     return out
@@ -479,16 +513,21 @@ def duplicates(lib):
 
 
 def _duplicates(lib):
-    used = {}
-    for p in future_files():
-        fp = fingerprint(p)
+    used, sizes = {}, {v["size"] for v in lib["videos"]}  # однакові відео мають однаковий розмір — решту й не читаємо
+    twins = set()
+    for p, st in _future():
+        if p.suffix.lower() in VIDEO_EXT:
+            if st.st_size not in sizes:
+                continue
+            twins.add(st.st_size)
+        fp = fingerprint(p, st.st_size, st.st_mtime_ns)
         if fp:
             used.setdefault(fp, p.parent.name)
     if not used:
         return {}
     out = {}
-    for item in lib["videos"] + lib["songs"]:
-        fp = fingerprint(item["path"])
+    for item in [v for v in lib["videos"] if v["size"] in twins] + lib["songs"]:
+        fp = fingerprint(item["path"], item["size"], item.get("ns"))
         if fp in used:
             out[item["rel"]] = used[fp]
     return out

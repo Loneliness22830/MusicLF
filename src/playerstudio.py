@@ -1,7 +1,10 @@
 """«Плеєр» без інтерфейсу: списки пісень (черга, Telegram, папка music, опубліковані) і дії з файлами.
 Ним користуються обидві програми: стара (player_page.py) і нова (вікно — native/Player.qml)."""
+import os
 from datetime import datetime
 from pathlib import Path
+
+import frame
 
 SOURCES = {"all": "✦ Усе", "queue": "☰ Черга й Telegram", "music": "♫ Папка music", "done": "↺ Опубліковані"}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "нд"]
@@ -27,9 +30,14 @@ def _meta(song):
 
 def _dur(song):
     try:
-        import audiofix
+        import songinfo
 
-        return round(float(audiofix.duration(song) or 0))
+        d = songinfo.get(song)["d"]
+        if not d:
+            import audiofix
+
+            d = float(audiofix.duration(song) or 0)
+        return round(d)
     except Exception:
         return 0
 
@@ -66,7 +74,7 @@ def tracks(source, now=None):
         out, seen = [], set()
         for src in ("queue", "music", "done"):
             for r in tracks(src, now):
-                key = str(Path(r["path"]).resolve())
+                key = os.path.abspath(r["path"])
                 if key not in seen:
                     seen.add(key)
                     out.append(r)
@@ -85,7 +93,7 @@ def tracks(source, now=None):
             pass
         rows.sort(key=lambda r: (r[0] is None, r[0] or datetime.max, r[2]))
         for dt, f, tag, kind in rows:
-            songs = sorted(Path(f).glob("*.mp3"))
+            songs = frame.glob(f, "*.mp3")
             for song in songs:
                 t, a = _meta(song)
                 out.append(_row(song, t, a, f"{tag} · {_when(dt, now)}", _dur(song), kind, len(songs)))
@@ -174,6 +182,7 @@ def act_reveal(path):
 # ---------------------------------------------------------------------
 #  Для вікна нової програми
 # ---------------------------------------------------------------------
+@frame.whole
 def state(source):
     import batchstudio as bs
 

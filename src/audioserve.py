@@ -10,7 +10,6 @@ import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 _FILES = {}  # токен -> шлях
 _BY_PATH = {}  # шлях -> токен (щоб адреси були сталі між перемальовуваннями)
@@ -53,7 +52,7 @@ def take_pick(ctx):
 
 def register(path):
     """-> токен для файлу (той самий для того самого шляху)."""
-    key = str(Path(path).resolve())
+    key = os.path.abspath(path)
     with _LOCK:
         tok = _BY_PATH.get(key)
         if tok is None:

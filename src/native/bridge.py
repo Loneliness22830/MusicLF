@@ -16,6 +16,7 @@ from PySide6.QtCore import Property, QObject, QRunnable, Qt, QThreadPool, QUrl, 
 
 from applog import get_logger
 from poster import BASE
+import frame
 
 log = get_logger()
 PREFS = BASE / "native_ui.json"
@@ -130,6 +131,7 @@ def _ago(seconds):
     return f"{d} дн. {h} год" if d else f"{h} год {m} хв" if h else f"{m} хв" if m else "менше хвилини"
 
 
+@frame.whole
 def rail():
     import ads
     import applog
@@ -308,7 +310,7 @@ class _Job(QRunnable):
 
     def run(self):
         bridge, rid, name, payload = self.args
-        data = {}
+        data, t0 = {}, time.monotonic()
         try:
             data = json.loads(payload)
             if _locked() and data.get("op") != "pin":
@@ -321,8 +323,30 @@ class _Job(QRunnable):
             log.warning("Вікно: дія «%s» не вдалася — %s", data.get("op"), e)
             traceback.print_exc()
             out = {"ok": False, "msg": f"Не вдалося: {e}"}
+        took = time.monotonic() - t0
+        if took > 1.5 and data.get("op") in ("state", "post", "covers", "overview"):
+            print(f"{datetime.now():%d.%m %H:%M:%S} повільно: {name}/{data['op']} — {took:.1f} с", flush=True)
         try:
             bridge.answer.emit(rid, json.dumps(out, ensure_ascii=False, default=str))
+        except RuntimeError:
+            pass  # програма саме закривається
+
+
+class _Later(QRunnable):
+    def __init__(self, bridge, fn, done):
+        super().__init__()
+        self.args = bridge, fn, done
+
+    def run(self):
+        bridge, fn, done = self.args
+        try:
+            out = fn()
+        except Exception:
+            log.exception("Вікно: фонова робота не вдалася")
+            return
+        try:
+            if done:
+                bridge.ran.emit(done, out)
         except RuntimeError:
             pass  # програма саме закривається
 
@@ -345,21 +369,25 @@ class Bridge(QObject):
     engineReady = Signal()
     filesPicked = Signal(str)
     lookAsked = Signal()
+    ran = Signal(object, object)
     restartAsked = Signal()
     updateFound = Signal(str)
 
     def __init__(self):
         super().__init__()
-        self._shown, self._theme, self._info = True, theme(), info()
+        self._shown, self._theme, self._info, self._looks = True, theme(), info(), 0
+        self.ran.connect(lambda done, out: done(out), Qt.ConnectionType.QueuedConnection)
         self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(3)
+        self._pool.setMaxThreadCount(5)  # довга дія (стиснення, відправка) не тримає за собою прості запити
         self._pool.setExpiryTimeout(20000)
-        self._lock = threading.Lock()
-        self.lookAsked.connect(self.relook, Qt.ConnectionType.QueuedConnection)
+        self._lock, self._saving = threading.Lock(), None
+        self.lookAsked.connect(self.look, Qt.ConnectionType.QueuedConnection)
         try:
             self._prefs = json.loads(PREFS.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self._prefs = {}
+
+        frame.LAZY["covers"] = True  # список не чекає, поки намалюються обкладинки
 
     def busy(self):
         """Чи довго триває якась дія з вікна (створення поста, відправка) — короткі запити не рахуються."""
@@ -369,10 +397,23 @@ class Bridge(QObject):
             time.sleep(0.12)
         return True
 
+    def later(self, fn, done=None):
+        """fn — у фоні, done(результат) — у вікні. Вікно тим часом не чекає диска."""
+        self._pool.start(_Later(self, fn, done))
+
+    def look(self):
+        """Перечитати кольори й меню у фоні (після налаштувань і раз на пів хвилини — тема може мінятись сама)."""
+        self._looks += 1
+        n = self._looks
+        self.later(lambda: (theme(), info()), lambda r: self._looked(*r) if n == self._looks else None)
+
     @Slot()
     def relook(self):
-        """Перечитати кольори й меню (після налаштувань і раз на хвилину — тема може мінятись сама)."""
-        t, i = theme(), info()
+        """Те саме, але одразу."""
+        self._looks += 1
+        self._looked(theme(), info())
+
+    def _looked(self, t, i):
         if t != self._theme:
             self._theme = t
             self.themeChanged.emit()
@@ -525,11 +566,22 @@ class Bridge(QObject):
     def setPref(self, key, value):
         if self._prefs.get(key) == value:
             return
-        self._prefs[key] = value
         with self._lock:
+            self._prefs[key] = value
+            if self._saving is None:  # на диск — за мить і у фоні: перехід між вкладками його не чекає
+                self._saving = threading.Timer(0.4, self.savePrefs)
+                self._saving.daemon = True
+                self._saving.start()
+
+    def savePrefs(self):
+        with self._lock:
+            if self._saving is None:
+                return
+            self._saving = None
+            text = json.dumps(self._prefs, ensure_ascii=False)
             try:
                 tmp = PREFS.with_suffix(".tmp")
-                tmp.write_text(json.dumps(self._prefs, ensure_ascii=False), encoding="utf-8")
+                tmp.write_text(text, encoding="utf-8")
                 os.replace(tmp, PREFS)
             except OSError:
                 pass

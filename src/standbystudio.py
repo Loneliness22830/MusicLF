@@ -2,6 +2,7 @@
 архів, перегляди, підписники) і показ вікна; сам вигляд — у standbystudio_ui.py, карта Землі — у globe_data.py."""
 import time
 from datetime import timedelta
+import frame
 
 REFRESH_KEY = "sbx_refresh"
 KIOSK_KEY = "sbx_kiosk"
@@ -17,13 +18,16 @@ def _trend(now_, before):
 
 def _heavy(now):
     """Перегляди, порівняння з минулими періодами, пора доби — за всім архівом."""
-    import insights
+    import archive
     import stats
 
     posts = stats.published_posts()
     if _HEAVY["data"] and _HEAVY["n"] == len(posts) and time.monotonic() - _HEAVY["at"] < HEAVY_TTL:
         return _HEAVY["data"]
-    seen = [(p["dt"], insights.views_of(p["folder"])) for p in posts]
+    facts, full = archive.several(posts, .15)
+    if not full:  # архів читається вперше — переглядів ще немає, вікно допитає за мить
+        frame.mark("cw")
+    seen = [(p["dt"], a["views"]) for p, a in zip(posts, facts)]
     has_views = any(v for _, v in seen)
 
     def total(days, back=0):
@@ -61,7 +65,8 @@ def _heavy(now):
         "year": {"n": count(365), "prev": count(365, 1), "d": _trend(count(365), count(365, 1))},
         "first": f"{first:%d.%m.%Y}" if first else "",
     }
-    _HEAVY.update(at=time.monotonic(), n=len(posts), data=data)
+    if full:
+        _HEAVY.update(at=time.monotonic(), n=len(posts), data=data)
     return data
 
 
@@ -156,13 +161,12 @@ def wave(folder):
     """-> (картинка хвилі або "", чи ще рахується). Рахується у фоні один раз, далі — з пам'яті програми."""
     import base64
     import threading
-    from pathlib import Path
 
     import library
     import media
     import memo
 
-    songs = sorted(Path(folder).glob("*.mp3"))
+    songs = frame.glob(folder, "*.mp3")
     path = next((s for s in songs if not library.is_8d(s.name)), songs[0] if songs else None)
     if path is None:
         return "", False
@@ -198,13 +202,14 @@ def _next(nxt, now, last):
     return {"ts": ts, "title": _title(nxt["folder"]), "when": _when(nxt["dt"], now), "via": nxt["via"], "from": start, "wave": pic, "wait": wait}
 
 
+@frame.whole
 def state():
     import appsettings as A
     import insights
     import stats
 
     S = A.load()
-    d = stats.collect()
+    d = stats.collect(sizes=False)
     now = d["now"]
     h = _heavy(now)
     up = d["upcoming"]

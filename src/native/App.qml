@@ -28,26 +28,58 @@ QtObject {
     property real vol: pref("vol", .8)                // гучність — одна на всю програму
     function setVol(v) { vol = v; setPref("vol", v) }
 
+    // ---- запити. Однакові запити на читання, що ще в дорозі, не повторюються; остання відповідь кожної вкладки
+    // запам'ятовується — наступного разу вкладка відкривається одразу з нею, а свіже доходить слідом.
+    property var flying: ({})
+    property var kept: ({})
+    property int visit: 0                    // скільки разів міняли вкладку: відповідь для закритої вкладки вже не потрібна
+    readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1})
+    readonly property var whole: ({td: "week", qs: "items", hs: "items", fv: "videos", bs: "videos", pl: "items", sb: "up", ss: "schema"})   // ознака повного стану
+    property var retry: ({})
+    property Timer retryT: Timer { interval: 1200; onTriggered: { const q = Object.values(app.retry); app.retry = ({}); q.forEach(x => { if (x.visit === app.visit) app.call(x.service, x.data, x.fn) }) } }
+
     function call(service, data, done) {
-        const id = String(++seq); waiting[id] = done || null
-        backend.call(id, service, JSON.stringify(data || {}))
+        const d = data || {}, json = JSON.stringify(d), key = service + json, w = {fn: done || null, visit: visit, service: service, data: d, key: key, more: []}
+        if (reads[d.op]) {
+            if (flying[key]) { flying[key].more.push(w); return }
+            flying[key] = w
+        } else flying = {}                   // після дії попередні відповіді можуть бути вже старі — питаємо заново
+        const id = String(++seq); waiting[id] = w
+        backend.call(id, service, json)
     }
     function answered(id, json) {
-        const fn = waiting[id]; delete waiting[id]
+        const w = waiting[id]; delete waiting[id]
         const r = JSON.parse(json)
         if (r.undo) undoOffer(r.undo)
         else if (r.note) toast(r.note, r.note_kind || "")
         if (r.ok === false && r.msg) toast(r.msg, "error")
-        if (fn) fn(r)
+        if (!w) return
+        if (flying[w.key] === w) delete flying[w.key]
+        if (whole[w.service] && r[whole[w.service]] !== undefined && r.ok !== false) kept[w.service + (r.src || "")] = {t: Date.now(), json: json}
+        for (const x of [w].concat(w.more)) {
+            if (r.cw && x.fn && (x.data.op === "state" || x.data.op === "post") && x.visit === visit) { retry[x.key] = x; if (!retryT.running) retryT.start() }      // щось іще готується (обкладинки) — допитуємо
+            if (x.fn) try { x.fn(r) } catch (e) { if (x.visit === visit) throw e }                               // вкладку вже закрито
+        }
     }
+    // Відкрити вкладку: спершу те, що було на ній минулого разу (якщо fits згоден), і одразу питаємо свіже
+    function open(service, extra, take, fits) {
+        const k = kept[service + ((extra || {}).src || "")]
+        if (k) {
+            const r = JSON.parse(k.json); r.job = null; r.msg = null; r.old = true; delete r.sel; delete r.cw
+            if (typeof r.now === "number") r.now += Date.now() - k.t
+            if (!fits || fits(r)) take(r)
+        }
+        call(service, Object.assign({op: "state"}, extra || {}), take)
+    }
+    property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.visit++ } } }      // у треї пам'ять не займаємо
     function pref(k, d) { const v = backend.pref(k); return v === "" ? d : JSON.parse(v) }
     function setPref(k, v) { backend.setPref(k, JSON.stringify(v)) }
     function go(k) {
         if (!k || k === page) return
         if (page) hist = hist.concat([page]).slice(-12)
-        page = k; stopSounds(); setPref("page", k)
+        visit++; page = k; stopSounds(); setPref("page", k)
     }
-    function back() { const h = hist.slice(); const k = h.pop(); hist = h; if (k) { page = k; stopSounds(); setPref("page", k) } }
+    function back() { const h = hist.slice(); const k = h.pop(); hist = h; if (k) { visit++; page = k; stopSounds(); setPref("page", k) } }
     function root(rel) { return info.base + "/" + rel }          // шлях файлу з папки програми
     function openPost(id) { setPref("q_flt", "all"); setPref("q_sel", id); go("queue") }
     function name(k) { const p = info.pages.find(x => x.key === k); return p ? p.name : k }

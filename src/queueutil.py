@@ -9,6 +9,7 @@ import threading
 import time
 
 from poster import QUEUE, list_queue
+import frame
 
 QUEUE_LOCK = threading.RLock()
 _TMP = "renum_"
@@ -117,6 +118,7 @@ def release(claimed):
 UID_FILE = ".post_id"
 
 
+@frame.once()
 def post_uid(folder):
     """Постійний ідентифікатор поста: не змінюється, коли змінюється номер.
     Панель і бот прив'язують до нього кнопки, щоб клік не потрапив по сусідньому
@@ -162,8 +164,11 @@ TARGET_FILE = "target.txt"
 TARGETS = ("main", "test")
 
 
+@frame.once()
 def get_target(folder):
     """'test' — пост іде в тестовий канал; 'main' — в основний (за замовчуванням)."""
+    if frame.has(folder, TARGET_FILE) is False:
+        return "main"
     try:
         value = (folder / TARGET_FILE).read_text(encoding="utf-8").strip()
     except OSError:

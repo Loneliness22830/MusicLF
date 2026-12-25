@@ -75,7 +75,7 @@ Item {
     }
     onFltChanged: { App.setPref("q_flt", flt); if (s) fill() }
     onFindChanged: if (s) fill()
-    Component.onCompleted: { act("state"); forceActiveFocus() }
+    Component.onCompleted: { App.open("qs", null, r => { if (r.items) take(r) }, r => !App.pref("q_name", "") && (!sel || r.items.some(x => x.id === sel))); forceActiveFocus() }
     Timer { id: poll; interval: 30000; onTriggered: if (q.dirty) restart(); else act("state") }
     Timer { id: show; interval: 60; onTriggered: { const i = q.rows.findIndex(r => r.p && r.p.id === q.sel); if (i >= 0) list.positionViewAtIndex(i, ListView.Center) } }
     Connections { target: App; function onRefresh() { if (q.s && !q.dirty) q.act("state") } }

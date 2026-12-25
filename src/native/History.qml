@@ -42,13 +42,13 @@ Item {
         most = top; const y = list.contentY; rows = out; list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height))
     }
     function cover(id) { if (cov[id] === undefined && !want.includes(id)) { want.push(id); ask1.restart() } }
-    Timer { id: ask1; interval: 60; onTriggered: { const ids = h.want; h.want = []; App.call("hs", {op: "covers", ids: ids}, r => { if (r.covers) h.cov = Object.assign({}, h.cov, r.covers) }) } }
+    Timer { id: ask1; interval: 60; onTriggered: { const ids = h.want; h.want = []; App.call("hs", {op: "covers", ids: ids}, r => { if (!r.covers) return; h.cov = Object.assign({}, h.cov, r.covers); const no = ids.filter(i => h.cov[i] === undefined); if (no.length) { h.want = h.want.concat(no.filter(i => !h.want.includes(i))); ask1.interval = 900; ask1.restart() } else ask1.interval = 60 }) } }
     Timer { id: again; interval: 1500; onTriggered: h.load() }
     Timer { id: poll; interval: 60000; onTriggered: h.act("state") }
     onFltChanged: { App.setPref("h_flt", flt); if (s) fill() }
     onFindChanged: if (s) fill()
     onViewChanged: { App.setPref("h_view", view); App.freeFiles(); if (view === "stats") loadOv() }
-    Component.onCompleted: { act("state"); if (view === "stats") loadOv() }
+    Component.onCompleted: { App.open("hs", null, r => { if (r.items) take(r) }); if (view === "stats") loadOv() }
 
     Head {
         x: 34; y: 26; width: parent.width - 68; title: "Історія"

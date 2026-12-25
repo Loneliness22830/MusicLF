@@ -25,6 +25,7 @@ from applog import get_logger
 from fsutil import atomic_write_text, read_json_safe
 from poster import DONE
 from queueutil import get_target, renumber_queue
+import frame
 
 log = get_logger()
 
@@ -72,10 +73,11 @@ def _ab_caption(folder, s):
     return b if v == "B" else a
 
 
+@frame.once()
 def extra_caption(folder, when=None, songs=None):
     """Підпис до відео: caption.txt поста, інакше підпис за замовчуванням. when — на який час (якщо поста ще немає в черзі)."""
     try:
-        text = (folder / "caption.txt").read_text(encoding="utf-8").strip()
+        text = "" if frame.has(folder, "caption.txt") is False else (folder / "caption.txt").read_text(encoding="utf-8").strip()
     except OSError:
         text = ""
     if not text:
@@ -113,7 +115,7 @@ def album_videos(folder):
     """47. Відео поста по порядку: video.mp4, video2.mp4, video3.mp4…"""
     import re
 
-    vids = [p for p in Path(folder).glob("video*.mp4") if re.fullmatch(r"video\d*\.mp4", p.name)]
+    vids = [p for p in frame.glob(folder, "video*.mp4") if re.fullmatch(r"video\d*\.mp4", p.name)]
     return sorted(vids, key=lambda p: int(re.sub(r"\D", "", p.stem) or 1))[:ALBUM_MAX]
 
 
@@ -134,18 +136,11 @@ def _default_artist():
 
 
 def _audio_meta(song):
-    try:
-        from mutagen.easyid3 import EasyID3
-
-        tags = EasyID3(str(song))
-    except Exception:
-        tags = {}
     import names
+    import songinfo
 
-    return (
-        names.fix_text(tags.get("title", [song.stem])[0]),
-        names.fix_text(tags.get("artist", [_default_artist()])[0]),
-    )
+    i = songinfo.get(song)
+    return (names.fix_text(song.stem if i["t"] is None else i["t"]), names.fix_text(_default_artist() if i["a"] is None else i["a"]))
 
 
 RETRY_AFTER_MAX = 300  # с

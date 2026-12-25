@@ -7,6 +7,7 @@ import io
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+import frame
 
 FILTERS = {
     "all": "Усі пости",
@@ -24,13 +25,13 @@ FILTERS = {
 def song_names(folder):
     import spotify
 
-    return [spotify.nice_name(p) for p in sorted(folder.glob("*.mp3"))]
+    return [spotify.nice_name(p) for p in frame.glob(folder, "*.mp3")]
 
 
 def has_8d(folder):
     import spotify
 
-    return any(spotify._is_8d(p) for p in folder.glob("*.mp3"))
+    return any(spotify._is_8d(p) for p in frame.glob(folder, "*.mp3"))
 
 
 def can_add_8d(folder):
@@ -49,7 +50,7 @@ def add_8d(folder, settings=None):
     import media
     from poster import BASE
 
-    songs = sorted(folder.glob("*.mp3"))
+    songs = frame.glob(folder, "*.mp3")
     if len(songs) != 1 or has_8d(folder):
         raise ValueError("8D додається до поста з однією піснею")
     name = (song_names(folder) or [songs[0].stem])[0]
@@ -130,7 +131,7 @@ def cover_uri(folder, side=96):
     try:
         import tagger
 
-        songs = sorted(Path(folder).glob("*.mp3"))
+        songs = frame.glob(folder, "*.mp3")
         if not songs:
             return ""
         thumb = tagger.thumb_file(songs[0])
@@ -203,8 +204,8 @@ def preview_html(folder):
     parts = []
     video = folder / "video.mp4"
     if video.exists():
-        frame = video_frame_uri(video)
-        media_html = (f'<img class="adp-img" src="{frame}" alt="">' if frame
+        shot = video_frame_uri(video)
+        media_html = (f'<img class="adp-img" src="{shot}" alt="">' if shot
                       else '<div class="tgq-vid">▶</div>')
         cap = html.escape(sender.extra_caption(folder)).replace("\n", "<br>")
         text = f'<div class="adp-text">{cap}</div>' if cap else ""
@@ -217,7 +218,7 @@ def preview_html(folder):
     btns = ('<div class="adp-btns tgq-btns">' + "".join(
         f'<a class="adp-btn" href="{html.escape(u, quote=True)}" target="_blank" rel="noopener noreferrer">'
         f'{html.escape(t)}<i>↗</i></a>' for t, u in btn_list) + "</div>") if btn_list else ""
-    for song in sorted(folder.glob("*.mp3")):
+    for song in frame.glob(folder, "*.mp3"):
         title, artist = sender._audio_meta(song)
         cover = ""
         try:
@@ -282,7 +283,7 @@ def preflight(folder, settings=None):
     settings = settings or {}
     out = []
     video = folder / "video.mp4"
-    songs = sorted(folder.glob("*.mp3"))
+    songs = frame.glob(folder, "*.mp3")
     if not video.exists() and not songs:
         return [("bad", "у пості немає ні відео, ні пісень")]
     if video.exists():
@@ -311,7 +312,12 @@ def preflight(folder, settings=None):
         except Exception:
             pass
     for song in songs:
-        why = audiofix.problem(song)
+        if frame.active() and frame.LAZY["covers"] and not audiofix.known(song):
+            audiofix.check_later(song)  # список уперше: покажемо одразу, а перевірка дійде за мить
+            frame.mark("cw")
+            why = None
+        else:
+            why = audiofix.problem(song)
         if why:
             out.append(("warn", f"{song.name}: {why} — програма спробує виправити перед відправкою"))
         try:  # 28: низька якість звуку
@@ -355,7 +361,7 @@ def repeat_warnings(folder, settings, now=None):
         songs_idx, artists_idx = stats.published_index(chan)
     except Exception:
         return out
-    for song in sorted(Path(folder).glob("*.mp3")):
+    for song in frame.glob(folder, "*.mp3"):
         title, artist = stats.song_tags(str(song))
         if rep:
             dt = songs_idx.get(stats.loose_key(artist, title or song.stem, chan))
@@ -381,7 +387,7 @@ def artist_close(folders, sched, settings):
     timed = sorted((sched[f], f) for f in folders if sched.get(f))
     last, out = {}, []
     for dt, f in timed:
-        songs = sorted(f.glob("*.mp3"))
+        songs = frame.glob(f, "*.mp3")
         a = stats.real_artist(songs[0], chan).lower() if songs else ""
         if not a:
             continue
@@ -543,7 +549,7 @@ def todo(settings, now=None, with_holidays=True):
     no_time = [f for f in folders if not sched[f]]
     errors = [f for f in folders if get_error(f)]
     late = [f for f in folders if sched[f] and sched[f] < now - timedelta(minutes=5)]
-    empty = [f for f in folders if not (f / "video.mp4").exists() and not list(f.glob("*.mp3"))]
+    empty = [f for f in folders if not (frame.glob(f, "video.mp4") or frame.glob(f, "*.mp3"))]
     if errors:
         out.append(("⚠", f"Не вийшли через помилку: {len(errors)} (пости {', '.join(f.name for f in errors[:4])}). "
                     "Відкрий картку — там видно причину.", "bad"))

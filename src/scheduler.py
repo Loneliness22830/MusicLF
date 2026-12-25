@@ -22,6 +22,7 @@ from fsutil import atomic_write_text
 from poster import BASE, QUEUE, list_queue
 from queueutil import QUEUE_LOCK, claim, next_free_name, release
 from sender import post_folder
+import frame
 
 log = get_logger()
 
@@ -130,8 +131,11 @@ def _keep_awake(on):
 _SCHED_CACHE = {}  # 4. шлях -> (mtime_ns, розмір, дата): файл розкладу читається раз, далі лише stat
 
 
+@frame.once()
 def get_schedule(folder):
     p = Path(folder) / SCHEDULE_FILE
+    if frame.has(folder, SCHEDULE_FILE) is False:
+        return None
     try:
         st = p.stat()
     except OSError:
@@ -213,6 +217,8 @@ def clear_schedule(folder):
 
 
 def get_error(folder):
+    if frame.has(folder, ERROR_FILE) is False:
+        return None
     try:
         return (folder / ERROR_FILE).read_text(encoding="utf-8").strip() or None
     except Exception:
@@ -866,6 +872,10 @@ def _check_questions(settings):
     questions.check(settings)
 
 
+HOUSE_AFTER = 90  # с після запуску
+_BOOT = {"t": 0.0}
+
+
 def _housekeeping(settings):
     """Кошик, тимчасові файли, архів, перевірка пісень наперед (див. housekeeping.py).
     Окремим потоком: стиснення архіву чи перевірка пісень можуть тривати хвилини, а публікація
@@ -874,6 +884,8 @@ def _housekeeping(settings):
         return
 
     def run():
+        if _BOOT["t"]:  # щойно запустились: спершу вікно й вкладки, прибирання — за півтори хвилини
+            time.sleep(max(0, HOUSE_AFTER - (time.monotonic() - _BOOT["t"])))
         try:
             import housekeeping
 
@@ -1049,6 +1061,7 @@ def _watchdog():
 def start_background():
     if not _single_instance():
         return False
+    _BOOT["t"] = _BOOT["t"] or time.monotonic()
     if not _alive(THREAD_NAME):
         threading.Thread(target=_loop, name=THREAD_NAME, daemon=True).start()
     if not _alive(ADS_THREAD):
