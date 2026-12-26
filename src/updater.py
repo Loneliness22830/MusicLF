@@ -136,3 +136,31 @@ def rollback(slot):
             n += 1
     shutil.rmtree(d, ignore_errors=True)
     return n
+
+
+# Файли старої програми (сторінка в браузері). Новому вікну вони не потрібні, а архів оновлення вміє лише додавати.
+GONE = ("ads_page.py", "adstudio_ui.py", "audiofp.py", "batchstudio_ui.py", "historystudio_ui.py", "hotkeys.py", "importer.py",
+        "launcher.py", "library_page.py", "lockscreen.py", "new_page.py", "panel.py", "player_page.py", "playerbar.py", "progress.py",
+        "queuestudio_ui.py", "settings_page.py", "settingsstudio_ui.py", "setup_page.py", "soundpick.py", "splash.py",
+        "standbystudio_ui.py", "target_ui.py", "today_page.py", "tours.py")
+
+
+def sweep(now=None):
+    """Прибирає GONE з папки програми в копію останнього оновлення: «Відкотити» поверне і їх. -> скільки прибрано."""
+    from fsutil import atomic_write_bytes
+
+    old = [n for n in GONE if (BASE / n).is_file()]
+    if not old:
+        return 0
+    last = backups()
+    slot = UPDATES / (last[0]["slot"] if last else (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S"))
+    slot.mkdir(parents=True, exist_ok=True)
+    info = {"files": last[0]["files"], "added": last[0]["added"]} if last else {"files": [], "added": []}
+    for n in old:
+        if not (slot / n).exists():
+            shutil.copy2(BASE / n, slot / n)
+    info["files"] = list(dict.fromkeys(info["files"] + old))
+    atomic_write_bytes(slot / "_update.json", json.dumps(info, ensure_ascii=False).encode("utf-8"))
+    for n in old:  # копія вже записана — тепер можна прибирати
+        (BASE / n).unlink(missing_ok=True)
+    return len(old)

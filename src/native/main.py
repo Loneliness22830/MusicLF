@@ -222,6 +222,11 @@ def _start_engine(notice, ready):
         chatbot.start_background()
         tg_schedule.archive_past()
         _old_bytecode()
+        import updater
+
+        n = updater.sweep()
+        if n:
+            log.info("Файли старої програми прибрано: %s", n)
     except Exception:
         log.exception("Нова програма: планувальник не запустився")
 

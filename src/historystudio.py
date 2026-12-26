@@ -397,34 +397,3 @@ def register():
     import audioserve
 
     audioserve.on_json("hs", handle)
-
-
-def render(S, ok_tg=False):
-    import html
-    import json
-
-    import streamlit as st
-    import streamlit.components.v1 as components
-
-    import audioserve
-    import historystudio_ui
-    import playerbar
-
-    TG_OK["ok"] = bool(ok_tg)
-    register()
-    try:
-        import lan
-
-        lan_on = lan.is_open(st.get_option("server.address")) and bool(S.get("lan_access"))
-    except Exception:
-        lan_on = False
-    port = audioserve.ensure(lan=lan_on)
-    pal = playerbar.palette(S)
-    body = (historystudio_ui.PAGE.replace("__VARS__", "".join(f"--{k}: {html.escape(str(v))};" for k, v in pal.items()))
-            .replace("__PORT__", str(int(port))).replace("__KEY__", json.dumps(audioserve.KEY))
-            .replace("__REFRESH__", json.dumps("hs_refresh")).replace("__MODE__", json.dumps(S.get("mode", "dark"))))
-    import space_style
-    components.html(space_style.skin(body, S), height=880, scrolling=False)
-    st.markdown('<style>.st-key-hs_refresh { display: none !important; }</style><div class="css-only"></div>',
-                unsafe_allow_html=True)
-    st.button("refresh", key="hs_refresh")

@@ -1115,38 +1115,3 @@ def register():
     import audioserve
 
     audioserve.on_json("ss", handle)
-
-
-def render(S):
-    import html
-
-    import streamlit as st
-    import streamlit.components.v1 as components
-
-    import audioserve
-    import playerbar
-    import settingsstudio_ui
-
-    register()
-    try:
-        CTX["port"] = int(st.get_option("server.port") or 8501)
-        CTX["address"] = st.get_option("server.address") or "localhost"
-    except Exception:
-        pass
-    try:
-        import lan
-
-        lan_on = lan.is_open(CTX["address"]) and bool(S.get("lan_access"))
-    except Exception:
-        lan_on = False
-    port = audioserve.ensure(lan=lan_on)
-    pal = playerbar.palette(S)
-    body = (settingsstudio_ui.PAGE.replace("__VARS__", "".join(f"--{k}: {html.escape(str(v))};" for k, v in pal.items()))
-            .replace("__PORT__", str(int(port))).replace("__KEY__", json.dumps(audioserve.KEY))
-            .replace("__REFRESH__", json.dumps("ss_refresh")).replace("__MODE__", json.dumps(S.get("mode", "dark")))
-            .replace("__SECTION__", json.dumps(st.session_state.pop("set_section_go", None))))
-    import space_style
-    components.html(space_style.skin(body, S), height=880, scrolling=False)
-    st.markdown('<style>.st-key-ss_refresh { display: none !important; }</style><div class="css-only"></div>',
-                unsafe_allow_html=True)
-    st.button("refresh", key="ss_refresh")
