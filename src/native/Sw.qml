@@ -10,10 +10,10 @@ Item {
     activeFocusOnTab: true
     Keys.onSpacePressed: w.toggled(!w.on)
     Rectangle {
-        width: 38; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
-        color: w.on ? Theme.accent : Theme.mix(Theme.fill, Theme.text, .14); border.width: w.activeFocus ? 2 : 0; border.color: Theme.link
+        width: 38; height: 22; radius: 0; anchors.verticalCenter: parent.verticalCenter
+        color: w.on ? Theme.accent : Theme.card; border.width: w.activeFocus ? 2 : 1; border.color: w.activeFocus ? Theme.link : Theme.edge
         Behavior on color { ColorAnimation { duration: 130 } }
-        Rectangle { y: 3; x: w.on ? 19 : 3; width: 16; height: 16; radius: 8; color: w.on ? Theme.on : "#fff"; Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } } }
+        Rectangle { y: 3; x: w.on ? 19 : 3; width: 16; height: 16; radius: 0; color: w.on ? Theme.on : Theme.text; Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } } }
     }
     Txt { id: lb; x: 48; height: parent.height; text: w.text; font.pixelSize: 13; elide: Text.ElideNone }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: w.toggled(!w.on) }

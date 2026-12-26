@@ -12,17 +12,9 @@ Window {
     color: Theme.bg
     onClosing: e => { e.accepted = false; backend.hideWindow() }
 
-    // фон: глибокий темний із синім сяйвом
-    Shape {
-        anchors.fill: parent
-        visible: App.page !== "standby" || root.locked
-        ShapePath {
-            strokeWidth: -1
-            fillGradient: RadialGradient { centerX: root.width * .54; centerY: root.height * .46; focalX: centerX; focalY: centerY; centerRadius: root.width * .55
-                GradientStop { position: 0; color: Theme.a(Theme.dark ? "#1e58aa" : "#3d78f5", Theme.dark ? .24 : .14) } GradientStop { position: 1; color: "transparent" } }
-            PathRectangle { width: root.width; height: root.height }
-        }
-    }
+    // хрестик у кутку, як на плакаті
+    Item { visible: App.page !== "standby" && !root.locked; anchors { right: parent.right; top: parent.top; margins: 9 } width: 13; height: 13; opacity: .55
+        Rectangle { anchors.centerIn: parent; width: 13; height: 1; color: Theme.text } Rectangle { anchors.centerIn: parent; width: 1; height: 13; color: Theme.text } }
 
     Loader {
         id: pages
@@ -84,7 +76,7 @@ Window {
         function back() { const id = u.id; run.stop(); u = null; App.freeFiles(); App.call("un", {op: "do", id: id}, () => App.refresh()) }
         z: 59; visible: opacity > 0; opacity: u && !root.locked ? 1 : 0; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - (u ? 26 : 12)
         Behavior on opacity { NumberAnimation { duration: Theme.motion ? 170 : 0 } } Behavior on y { NumberAnimation { duration: Theme.motion ? 200 : 0; easing.type: Easing.OutCubic } }
-        width: ur.width + 26; height: 52; radius: 14; color: Theme.dark ? "#1b2740" : "#ffffff"; border.color: Theme.line2; clip: true
+        width: ur.width + 26; height: 52; radius: 0; color: Theme.card; border.color: Theme.line2; clip: true
         MouseArea { id: um; anchors.fill: parent; hoverEnabled: true }
         Row { id: ur; x: 18; height: parent.height; spacing: 12
             Txt { id: kt; height: parent.height; width: Math.min(implicitWidth, root.width * .55); text: undo.u ? undo.u.text : keep; property string keep; Connections { target: undo; function onUChanged() { if (undo.u) kt.keep = undo.u.text } } font.pixelSize: 14; font.weight: 500 }
@@ -100,13 +92,13 @@ Window {
         property string kind
         function say(t, k) { msg.text = t; kind = k || ""; opacity = 1; y = root.height - height - 26 - (undo.u ? 62 : 0); off.interval = kind === "error" ? 6500 : 3800; off.restart() }
         z: 60; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - 12
-        width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 22; radius: 11
-        color: kind === "error" ? "#c93c41" : kind === "warn" ? Theme.warn : Theme.text
+        width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 24; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
+        color: kind === "error" ? "#cf1f12" : kind === "warn" ? Theme.warn : Theme.text
         opacity: 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 180 } }
         Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         Txt { id: msg; anchors.centerIn: parent; width: Math.min(implicitWidth, root.width * .7 - 36); wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13; font.weight: 500
-              color: toast.kind === "error" ? "#fff" : toast.kind === "warn" ? "#1b1300" : Theme.bg }
+              color: toast.kind === "error" ? "#fff" : toast.kind === "warn" ? "#0a0a0a" : Theme.bg }
         Timer { id: off; onTriggered: toast.opacity = 0 }
         TapHandler { onTapped: toast.opacity = 0 }
     }
@@ -116,11 +108,11 @@ Window {
         readonly property var own: root.tipOwner && root.tipOwner.target
         readonly property point at: own ? own.mapToItem(null, own.width / 2, own.height) : Qt.point(0, 0)
         visible: !!own && !!root.tipOwner.text; z: 70
-        width: Math.min(tipText.implicitWidth, 330) + 24; height: tipText.height + 15; radius: 9
+        width: Math.min(tipText.implicitWidth, 330) + 24; height: tipText.height + 15; radius: 0
         x: Math.max(8, Math.min(root.width - width - 8, at.x - width / 2))
         y: at.y + height + 14 > root.height ? at.y - (own ? own.height : 0) - height - 8 : at.y + 8
-        color: Theme.dark ? "#1b2437" : "#ffffff"; border.color: Theme.line2
-        Txt { id: tipText; x: 12; y: 7; width: Math.min(implicitWidth, 330); text: root.tipOwner ? root.tipOwner.text : ""; font.pixelSize: 13; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.text2 }
+        color: "#0a0a0a"; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
+        Txt { id: tipText; x: 12; y: 7; width: Math.min(implicitWidth, 330); text: root.tipOwner ? root.tipOwner.text : ""; font.pixelSize: 13; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.paper }
     }
 
     Shortcut { sequences: ["Media Play", "Media Pause", "Toggle Media Play/Pause"]; enabled: !!App.deck; onActivated: App.deck.toggle() }

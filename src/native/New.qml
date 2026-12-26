@@ -69,7 +69,7 @@ Item {
 
             // ---- готово ----
             Rectangle {
-                visible: !!n.done; width: parent.width; height: dt.height + 74; radius: 14
+                visible: !!n.done; width: parent.width; height: dt.height + 74; radius: 0
                 readonly property color c: !n.done ? Theme.good : n.done.kind === "ok" ? Theme.good : n.done.kind === "warn" ? Theme.warn : Theme.bad
                 color: Theme.a(c, .13); border.color: Theme.a(c, .4)
                 Icon { x: 16; y: 15; name: n.done && n.done.kind === "ok" ? "done" : "alert"; size: 20; color: parent.c }
@@ -90,9 +90,9 @@ Item {
                         id: fr
                         required property var modelData
                         readonly property bool on: !!modelData.u && App.songOn && App.song === modelData.u
-                        width: parent.width; height: 58; radius: 11; color: Theme.dark ? Theme.a("#0c1322", .55) : "#ffffff"
-                        Rectangle { x: 8; y: 8; width: 42; height: 42; radius: 9; color: Theme.dark ? "#1a2438" : "#e6ecf6"
-                            Icon { anchors.centerIn: parent; visible: !fc.ready; name: fr.modelData.video ? "film" : "note"; size: 19; color: Theme.faint } RoundImg { id: fc; anchors.fill: parent; radius: 9; source: fr.modelData.c || "" } }
+                        width: parent.width; height: 58; radius: 0; color: Theme.card
+                        Rectangle { x: 8; y: 8; width: 42; height: 42; radius: 0; color: Theme.box
+                            Icon { anchors.centerIn: parent; visible: !fc.ready; name: fr.modelData.video ? "film" : "note"; size: 19; color: Theme.faint } RoundImg { id: fc; anchors.fill: parent; radius: 0; source: fr.modelData.c || "" } }
                         Column { x: 62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62 - fr2.width - 22; spacing: 2
                             Txt { width: parent.width; text: fr.modelData.name; font.weight: 600; elide: Text.ElideMiddle }
                             Row { spacing: 8; Txt { text: (fr.modelData.video ? "відео" : fr.modelData.e8 ? "пісня, 8D" : "пісня") + (fr.modelData.d ? " · " + App.dur(fr.modelData.d) : "") + " · " + String(fr.modelData.mb).replace(".", ",") + " МБ"; font.pixelSize: 12; color: Theme.muted }
@@ -108,17 +108,17 @@ Item {
                     width: parent.width; height: n.some ? 64 : 168
                     Shape { anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
                         ShapePath { strokeColor: zone.hot ? Theme.accent : zh.hovered ? Theme.muted : Theme.line2; strokeWidth: zone.hot ? 2 : 1.4; strokeStyle: ShapePath.DashLine; dashPattern: [5, 4]; fillColor: zone.hot ? Theme.a(Theme.accent, .16) : zh.hovered ? Theme.a(Theme.text, .03) : "transparent"
-                            PathRectangle { x: 1; y: 1; width: zone.width - 2; height: zone.height - 2; radius: 13 } } }
+                            PathRectangle { x: 1; y: 1; width: zone.width - 2; height: zone.height - 2; radius: 0 } } }
                     HoverHandler { id: zh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.pickFiles("media") }
                     Column { visible: !n.some; anchors.centerIn: parent; spacing: 7
-                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 46; height: 46; radius: 13; color: Theme.a(Theme.accent, .2); Icon { anchors.centerIn: parent; name: zone.hot ? "down" : "plus"; size: 22; color: Theme.link } }
+                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 46; height: 46; radius: 0; color: Theme.a(Theme.accent, .2); Icon { anchors.centerIn: parent; name: zone.hot ? "down" : "plus"; size: 22; color: Theme.link } }
                         Txt { anchors.horizontalCenter: parent.horizontalCenter; text: zone.hot ? "Відпускай" : "Перетягни сюди відео й пісні або клацни, щоб обрати"; font.weight: 600 }
                         Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "mp4 і mp3 можна разом. Програма бере копії, твої файли лишаються на місці"; font.pixelSize: 13; color: Theme.muted } }
                     Row { visible: n.some; anchors.centerIn: parent; spacing: 10
                         Icon { name: zone.hot ? "down" : "plus"; size: 17; color: Theme.link; anchors.verticalCenter: parent.verticalCenter }
                         Txt { text: zone.hot ? "Відпускай" : "Додати ще або замінити відео"; color: Theme.text2; font.weight: 500 } }
-                    Rectangle { visible: n.adding; anchors.fill: parent; radius: 13; color: Theme.a(Theme.bg, .75); Row { anchors.centerIn: parent; spacing: 12; Spin { } Txt { height: 26; text: "Копіюю…" } } }
+                    Rectangle { visible: n.adding; anchors.fill: parent; radius: 0; color: Theme.a(Theme.bg, .75); Row { anchors.centerIn: parent; spacing: 12; Spin { } Txt { height: 26; text: "Копіюю…" } } }
                 }
                 Row { visible: n.fmt === "8d" && !!n.s && n.s.ffmpeg && n.s.songs.length === 1 && !n.s.songs[0].e8; spacing: 14
                     Sw { on: n.d8; text: "Додати 8D-версію цієї пісні"; onToggled: v => { n.d8 = v; App.setPref("new_d8", v) } } }
@@ -170,10 +170,10 @@ Item {
     Item {
         id: side
         anchors { right: parent.right; rightMargin: 34 } y: 26; width: Math.max(320, Math.min(430, n.width * .34)); height: parent.height - 52
-        Card { anchors.fill: parent; radius: 16; from: Theme.dark ? "#142036" : "#ffffff"; to: Theme.dark ? "#0c1322" : "#f6f9fe" }
+        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
 
-        Rectangle { x: 16; y: 13; width: 36; height: 36; radius: 18; color: Theme.accent
-            Txt { visible: !App.info.logo; anchors.centerIn: parent; text: App.info.name.charAt(0).toUpperCase(); font.weight: 700; color: "#fff" } RoundImg { visible: !!App.info.logo; anchors.fill: parent; radius: 18; source: App.info.logo } }
+        Rectangle { x: 16; y: 13; width: 36; height: 36; radius: 0; color: Theme.accent
+            Txt { visible: !App.info.logo; anchors.centerIn: parent; text: App.info.name.charAt(0).toUpperCase(); font.weight: 700; color: "#fff" } RoundImg { visible: !!App.info.logo; anchors.fill: parent; radius: 0; source: App.info.logo } }
         Txt { x: 62; y: 12; width: side.width - 78; text: App.info.name; font.weight: 600; font.pixelSize: 15 }
         Txt { x: 62; y: 32; width: side.width - 78; text: "як виглядатиме в " + (n.s ? n.s.names[n.target] || "каналі" : "каналі"); font.pixelSize: 12; color: Theme.muted }
 
@@ -189,22 +189,22 @@ Item {
                 Column {
                     id: msgs
                     x: 12; y: 14; width: feed.width - 24; spacing: 8
-                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: dl.implicitWidth + 22; height: 24; radius: 12; color: Theme.dark ? "#1e2c3a" : Theme.a("#5d7f9e", .55); Txt { id: dl; anchors.centerIn: parent; text: n.when ? n.whenText() : "без часу"; font.pixelSize: 12; font.weight: 600; color: "#fff"; elide: Text.ElideNone } }
+                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: dl.implicitWidth + 22; height: 24; radius: 0; color: Theme.dark ? "#1e2c3a" : Theme.a("#5d7f9e", .55); Txt { id: dl; anchors.centerIn: parent; text: n.when ? n.whenText() : "без часу"; font.pixelSize: 12; font.weight: 600; color: "#fff"; elide: Text.ElideNone } }
 
                     Rectangle {
                         id: vb
                         readonly property var v: n.s ? n.s.video : null
                         readonly property bool flat: poster.ready && poster.wide
-                        visible: !!v; width: flat ? Math.min(parent.width, 380) : Math.min(parent.width * .7, 232); height: pic.height + (vt.visible ? vt.height + 18 : 0) + (vt.visible ? 16 : 0); radius: 14; color: n.tgIn
+                        visible: !!v; width: flat ? Math.min(parent.width, 380) : Math.min(parent.width * .7, 232); height: pic.height + (vt.visible ? vt.height + 18 : 0) + (vt.visible ? 16 : 0); radius: 0; color: n.tgIn
                         Item { id: pic; width: parent.width; height: vb.flat ? width * 9 / 16 : Math.min(340, width * 1.45)
-                            Rectangle { anchors.fill: parent; radius: 14; color: "#000" }
-                            RoundImg { id: poster; anchors.fill: parent; radius: 14; visible: !vid.active; source: vb.v && vb.v.probe ? vb.v.probe.th : "" }
-                            Rectangle { visible: !vid.active; anchors.centerIn: parent; width: 54; height: 54; radius: 27; color: Qt.rgba(0, 0, 0, .5); Icon { anchors.centerIn: parent; name: "play"; size: 27; color: "#fff" }
+                            Rectangle { anchors.fill: parent; radius: 0; color: "#000" }
+                            RoundImg { id: poster; anchors.fill: parent; radius: 0; visible: !vid.active; source: vb.v && vb.v.probe ? vb.v.probe.th : "" }
+                            Rectangle { visible: !vid.active; anchors.centerIn: parent; width: 54; height: 54; radius: 0; color: Qt.rgba(0, 0, 0, .5); Icon { anchors.centerIn: parent; name: "play"; size: 27; color: "#fff" }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: { vid.setSource("Video.qml", {url: backend.file(vb.v.vpath)}); vid.active = true } } }
-                            Rectangle { visible: !vid.active && !!vb.v && !!vb.v.probe; x: 9; y: 9; width: vd.implicitWidth + 14; height: 20; radius: 10; color: Qt.rgba(0, 0, 0, .5); Txt { id: vd; anchors.centerIn: parent; text: vb.v && vb.v.probe ? App.dur(vb.v.probe.dur) : ""; color: "#fff"; font.pixelSize: 11; font.weight: 600 } }
+                            Rectangle { visible: !vid.active && !!vb.v && !!vb.v.probe; x: 9; y: 9; width: vd.implicitWidth + 14; height: 20; radius: 0; color: Qt.rgba(0, 0, 0, .5); Txt { id: vd; anchors.centerIn: parent; text: vb.v && vb.v.probe ? App.dur(vb.v.probe.dur) : ""; color: "#fff"; font.pixelSize: 11; font.weight: 600 } }
                             Loader { id: vid; anchors.fill: parent; active: false; readonly property string own: vb.v ? vb.v.vpath + vb.v.name + vb.v.mb : ""; onOwnChanged: { active = false; source = "" } }
                             Connections { target: App; function onCloseVideos() { vid.active = false; vid.source = "" } } }
-                        Txt { id: vt; visible: !!text; x: 12; y: pic.height + 9; width: parent.width - 24; text: n.s ? n.s.shown : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.15; color: Theme.dark ? "#fff" : "#0f1a24" }
+                        Txt { id: vt; visible: !!text; x: 12; y: pic.height + 9; width: parent.width - 24; text: n.s ? n.s.shown : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.15; color: Theme.text }
                         Txt { anchors { right: parent.right; rightMargin: 11; bottom: parent.bottom; bottomMargin: 7 } text: n.when ? n.when.slice(11, 16) : ""; font.pixelSize: 11; color: vt.visible ? n.tgDim : "#fff" }
                     }
 
@@ -213,19 +213,19 @@ Item {
                         property var m
                         property bool made: false
                         width: Math.min(msgs.width, 330); spacing: 4
-                        Rectangle { width: parent.width; height: 66 + (sgt.visible ? sgt.height + 6 : 0) + 6; radius: 14; color: n.tgIn
+                        Rectangle { width: parent.width; height: 66 + (sgt.visible ? sgt.height + 6 : 0) + 6; radius: 0; color: n.tgIn
                             readonly property bool on: !sg.made && App.songOn && App.song === sg.m.u
-                            Rectangle { x: 11; y: 11; width: 46; height: 46; radius: 23; color: n.tgLink
-                                RoundImg { anchors.fill: parent; radius: 23; source: sg.m.c || "" }
-                                Rectangle { anchors.fill: parent; radius: 23; color: Qt.rgba(0, 0, 0, sg.m.c ? .28 : 0) }
+                            Rectangle { x: 11; y: 11; width: 46; height: 46; radius: 0; color: n.tgLink
+                                RoundImg { anchors.fill: parent; radius: 0; source: sg.m.c || "" }
+                                Rectangle { anchors.fill: parent; radius: 0; color: Qt.rgba(0, 0, 0, sg.m.c ? .28 : 0) }
                                 Icon { anchors.centerIn: parent; name: parent.parent.on ? "pause" : "play"; size: 22; color: "#fff" }
                                 HoverHandler { enabled: !sg.made; cursorShape: Qt.PointingHandCursor } TapHandler { enabled: !sg.made; onTapped: App.playSong(sg.m.u) } }
-                            Txt { x: 68; y: 14; width: parent.width - 80; text: sg.m.t + (sg.made ? " (8D)" : ""); font.weight: 600; color: Theme.dark ? "#fff" : "#0f1a24" }
+                            Txt { x: 68; y: 14; width: parent.width - 80; text: sg.m.t + (sg.made ? " (8D)" : ""); font.weight: 600; color: Theme.text }
                             Txt { x: 68; y: 35; width: parent.width - 80; text: sg.made ? "8D з'явиться під час створення" : App.dur(sg.m.d) + (sg.m.a ? " · " + sg.m.a : ""); font.pixelSize: 13; color: n.tgDim }
-                            Text { id: sgt; visible: !!text; x: 13; y: 66; width: parent.width - 60; text: n.s ? n.s.sig : ""; textFormat: Text.StyledText; linkColor: n.tgLink; color: Theme.dark ? "#fff" : "#0f1a24"; font.family: Theme.font; font.pixelSize: 14; wrapMode: Text.Wrap }
+                            Text { id: sgt; visible: !!text; x: 13; y: 66; width: parent.width - 60; text: n.s ? n.s.sig : ""; textFormat: Text.StyledText; linkColor: n.tgLink; color: Theme.text; font.family: Theme.font; font.pixelSize: 14; wrapMode: Text.Wrap }
                             Txt { anchors { right: parent.right; rightMargin: 11; bottom: parent.bottom; bottomMargin: 7 } text: n.when ? n.when.slice(11, 16) : ""; font.pixelSize: 11; color: n.tgDim } }
                         Row { id: sbt; visible: !!n.s && n.s.btns.length > 0; width: parent.width; spacing: 4
-                            Repeater { model: n.s ? n.s.btns : []; Rectangle { required property string modelData; width: (sbt.width - 4 * (n.s.btns.length - 1)) / n.s.btns.length; height: 34; radius: 9; color: Theme.dark ? "#22364a" : Theme.a("#5d7f9e", .5); Txt { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 12); text: modelData; font.pixelSize: 13; font.weight: 500; color: "#fff" } } } }
+                            Repeater { model: n.s ? n.s.btns : []; Rectangle { required property string modelData; width: (sbt.width - 4 * (n.s.btns.length - 1)) / n.s.btns.length; height: 34; radius: 0; color: Theme.dark ? "#22364a" : Theme.a("#5d7f9e", .5); Txt { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 12); text: modelData; font.pixelSize: 13; font.weight: 500; color: "#fff" } } } }
                     }
                     Repeater { model: n.s ? n.s.songs : []; Song { required property var modelData; m: modelData } }
                     Loader { active: n.add8; visible: active; sourceComponent: Song { m: n.s.songs[0]; made: true } }
@@ -243,7 +243,7 @@ Item {
                 Row { visible: !!n.s && !n.s.checks.length; spacing: 8; Icon { name: "done"; size: 15; y: 2; color: Theme.good } Txt { text: "Перевірку пройдено"; font.pixelSize: 12; color: Theme.text2 } } }
             Btn { width: parent.width; implicitHeight: 42; kind: "acc"; enabled: n.some && !n.adding; text: n.when ? "У чергу: " + n.whenText() : "У чергу без часу"; onClicked: n.create(false) }
             Btn { visible: !n.ask; width: parent.width; implicitHeight: 38; enabled: n.some && !n.adding; text: n.target === "test" ? "Опублікувати зараз у тестовий канал" : "Опублікувати зараз"; tip: "Одразу в канал, без черги й розкладу"; onClicked: { if (n.target === "test") n.create(true); else n.ask = true } }
-            Rectangle { visible: n.ask; width: parent.width; height: 38; radius: 10; color: Theme.a(Theme.accent, .18)
+            Rectangle { visible: n.ask; width: parent.width; height: 38; radius: 0; color: Theme.a(Theme.accent, .18)
                 Txt { x: 13; height: parent.height; width: parent.width - 130; text: "Просто зараз" + (n.s && n.s.names.main ? " у " + n.s.names.main : "") + "?"; font.weight: 500; font.pixelSize: 13 }
                 Row { anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } spacing: 4; Btn { text: "Так"; kind: "acc"; implicitHeight: 28; onClicked: n.create(true) } Btn { text: "Ні"; kind: "ghost"; implicitHeight: 28; onClicked: n.ask = false } } }
         }

@@ -98,6 +98,7 @@ DEFAULTS = {
     "side_transp": 26,  # прозорість бічної панелі, %
     "glass_blur": 22,  # розмиття скла під панелями, px
     "ui_style": "space",
+    "own_accent": False,  # свій колір акценту замість лаймового (вікно на ПК)
     "tg_own_accent": False,  # у стилі Telegram — свій колір замість фірмового синього  # стиль: telegram — як Telegram Desktop, future — «Майбутнє», classic — як раніше
     "ui_motion": True,  # анімації інтерфейсу: поява, наведення, пульсація статусів
     "lite_mode": False,  # легкий режим для слабких ПК: без скла й анімацій

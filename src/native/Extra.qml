@@ -30,7 +30,7 @@ Item {
     function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
 
     Component { id: cHealth; Column { spacing: 4; Repeater { model: e.live.health; Item { id: hr; required property var modelData; readonly property bool ok: modelData[0] === "ok"; width: parent.width; height: Math.max(44, hc.height + 12)
-        Rectangle { y: (parent.height - 26) / 2; width: 26; height: 26; radius: 13; readonly property color c: hr.ok ? Theme.goodInk : hr.modelData[0] === "bad" ? Theme.badInk : Theme.warnInk; color: Theme.a(c, .16); Icon { anchors.centerIn: parent; name: hr.ok ? "check" : "alert"; size: 14; weight: 2.2; color: parent.c } }
+        Rectangle { y: (parent.height - 26) / 2; width: 26; height: 26; radius: 0; readonly property color c: hr.ok ? Theme.goodInk : hr.modelData[0] === "bad" ? Theme.badInk : Theme.warnInk; color: Theme.a(c, .16); Icon { anchors.centerIn: parent; name: hr.ok ? "check" : "alert"; size: 14; weight: 2.2; color: parent.c } }
         Column { id: hc; x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - (hb.visible ? hb.width + 14 : 0); spacing: 2; Txt { width: parent.width; text: App.clean(hr.modelData[1]); font.weight: 600; font.pixelSize: 13 } Txt { width: parent.width; text: App.clean(hr.modelData[2]); font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone } }
         Btn { id: hb; visible: !hr.ok && hr.modelData[3] !== "home"; anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: "Налаштувати"; onClicked: hr.modelData[3] === "channel" && !e.live.bot.ok ? App.askSetup("") : e.host.open(hr.modelData[3]) } } } } }
 
@@ -56,15 +56,15 @@ Item {
 
     Component { id: cSig; Column { spacing: 9
         Lab { text: "Так виглядатиме під піснею" }
-        Rectangle { width: parent.width; height: sg.height + 24; radius: 11; color: Theme.field; Txt { id: sg; x: 14; y: 12; width: parent.width - 28; textFormat: Text.RichText; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 14; text: e.live.sig ? "<style>a{color:" + Theme.link + ";text-decoration:none}</style>" + e.live.sig.replace(/\n/g, "<br>") : "без підпису" } }
-        Row { visible: e.live.sig_btns.length > 0; spacing: 7; Repeater { model: e.live.sig_btns; Rectangle { required property string modelData; width: bt.implicitWidth + 28; height: 32; radius: 8; color: Theme.a(Theme.accent, .2); Txt { id: bt; anchors.centerIn: parent; text: modelData; font.pixelSize: 13; font.weight: 500; elide: Text.ElideNone } } } }
+        Rectangle { width: parent.width; height: sg.height + 24; radius: 0; color: Theme.field; Txt { id: sg; x: 14; y: 12; width: parent.width - 28; textFormat: Text.RichText; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 14; text: e.live.sig ? "<style>a{color:" + Theme.link + ";text-decoration:none}</style>" + e.live.sig.replace(/\n/g, "<br>") : "без підпису" } }
+        Row { visible: e.live.sig_btns.length > 0; spacing: 7; Repeater { model: e.live.sig_btns; Rectangle { required property string modelData; width: bt.implicitWidth + 28; height: 32; radius: 0; color: Theme.a(Theme.accent, .2); Txt { id: bt; anchors.centerIn: parent; text: modelData; font.pixelSize: 13; font.weight: 500; elide: Text.ElideNone } } } }
         Btn { visible: !!e.live.bot.suggest && e.live.bot.suggest !== e.v.sig_url; icon: "link"; text: "Підставити посилання на мій канал"; onClicked: e.act("use_link", {url: e.live.bot.suggest}) } } }
 
     Component { id: cVars; Column { id: vr; property bool open: false; spacing: 10; Btn { text: "Змінні для підпису"; icon: vr.open ? "up" : "down"; kind: "ghost"; onClicked: vr.open = !vr.open } Kv { visible: vr.open; first: 130; rows: e.live.capvars } } }
     Component { id: cAb; Note { text: App.clean(e.live.ab) } }
 
     Component { id: cProf; Column { spacing: 6
-        Repeater { model: e.live.profiles.names; Rectangle { id: pr; required property string modelData; readonly property bool on: modelData === e.live.profiles.active; width: parent.width; height: 42; radius: 10; color: Theme.field
+        Repeater { model: e.live.profiles.names; Rectangle { id: pr; required property string modelData; readonly property bool on: modelData === e.live.profiles.active; width: parent.width; height: 42; radius: 0; color: Theme.field
             Icon { visible: pr.on; x: 13; anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 15; weight: 2.2; color: Theme.link } Txt { x: 38; height: 42; width: parent.width - 260; text: pr.modelData; font.weight: 500 }
             Row { anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter } spacing: 5; Btn { visible: !pr.on && !dl.on; text: "Застосувати"; enabled: e.idle; onClicked: e.act("profile_apply", {name: pr.modelData}) } Ask { id: dl; text: "Видалити"; ask: "Видалити профіль?"; onAgreed: e.act("profile_del", {name: pr.modelData}) } } } }
         Row { width: parent.width; spacing: 8; Field { id: pn; width: 260; hint: "Назва, напр. Відпустка"; onAccepted: ps.clicked() } Btn { id: ps; text: "Зберегти поточні"; kind: "acc"; enabled: e.idle && !!pn.text.trim(); onClicked: e.act("profile_save", {name: pn.text.trim()}, (r, h) => { if (r.ok) pn.text = "" }) } } } }
@@ -72,7 +72,7 @@ Item {
     Component { id: cSpot; Row { visible: !!e.v.spotify_enabled; spacing: 8; Txt { height: 32; text: "У папці spotify пісень: " + e.live.spotify.n; font.pixelSize: 13; color: Theme.muted; rightPadding: 6 } Btn { icon: "files"; text: "Відкрити"; onClicked: e.act("open_spotify", {fresh: false}) } Btn { text: "Додати з архіву"; tip: "Скопіювати пісні з усіх уже опублікованих постів"; enabled: e.idle; onClicked: e.act("spotify_fill") } } }
 
     component Art: Row { id: ar; property string src; property string what; property string note; property bool square: false; spacing: 14
-        Rectangle { visible: !!ar.src; width: 76; height: 76; radius: 10; color: Theme.field; clip: true; Image { anchors.fill: parent; source: ar.src; cache: false; asynchronous: true; fillMode: ar.square ? Image.PreserveAspectCrop : Image.PreserveAspectFit; sourceSize { width: 160; height: 160 } } }
+        Rectangle { visible: !!ar.src; width: 76; height: 76; radius: 0; color: Theme.field; clip: true; Image { anchors.fill: parent; source: ar.src; cache: false; asynchronous: true; fillMode: ar.square ? Image.PreserveAspectCrop : Image.PreserveAspectFit; sourceSize { width: 160; height: 160 } } }
         Column { width: ar.width - (ar.src ? 90 : 0); anchors.verticalCenter: parent.verticalCenter; spacing: 9
             Row { spacing: 8; Btn { icon: "image"; text: ar.src ? "Замінити" : "Обрати картинку"; enabled: e.idle; onClicked: e.host.pick(ar.what, "image") } Ask { visible: !!ar.src; text: "Прибрати"; ask: "Прибрати?"; onAgreed: e.act(ar.what, {}, (r, h) => h.keep("covers", null)) } }
             Note { text: ar.note } } }
@@ -86,7 +86,7 @@ Item {
         Component.onCompleted: ask(); Connections { target: e.host; function onGotChanged() { if (e.got.covers === null) gl.ask() } }
         Note { text: e.got.covers && !e.got.covers.own ? "Своєї обкладинки ще немає, тому тут зразок." : "" }
         Row { visible: !gl.all.length; spacing: 12; Spin { scale: .8 } Txt { height: 28; text: "Готую зразки…"; font.pixelSize: 13; color: Theme.muted } }
-        component Cell: Rectangle { id: ce; property var it: []; property bool on: false; width: gl.cell; height: gl.cell + 44; radius: 12; color: on ? Theme.a(Theme.accent, Theme.dark ? .24 : .13) : ch.hovered ? Theme.a(Theme.text, .06) : Theme.field; border.width: 1.5; border.color: on ? Theme.accent : "transparent"
+        component Cell: Rectangle { id: ce; property var it: []; property bool on: false; width: gl.cell; height: gl.cell + 44; radius: 0; color: on ? Theme.a(Theme.accent, Theme.dark ? .24 : .13) : ch.hovered ? Theme.a(Theme.text, .06) : Theme.field; border.width: 1.5; border.color: on ? Theme.accent : "transparent"
             Image { x: 9; y: 9; width: parent.width - 18; height: width; source: ce.it[3] || ""; asynchronous: true; fillMode: Image.PreserveAspectFit; mipmap: true }
             Txt { x: 9; y: parent.width - 3; width: parent.width - 18; height: 18; text: ce.it[1] || ""; font.pixelSize: 12; font.weight: 600; horizontalAlignment: Text.AlignHCenter } Txt { x: 9; y: parent.width + 14; width: parent.width - 18; text: ce.it[2] || ""; font.pixelSize: 11; color: Theme.muted; horizontalAlignment: Text.AlignHCenter }
             HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: e.host.set("cover_style", ce.it[0]) } }
@@ -109,11 +109,11 @@ Item {
         Row { spacing: 8; Btn { visible: !!e.live.chat.user; icon: "out"; text: "Відкрити бота"; onClicked: backend.web("https://t.me/" + e.live.chat.user) } Btn { text: "Що вміє бот"; icon: cc.open ? "up" : "down"; kind: "ghost"; onClicked: cc.open = !cc.open } }
         Kv { visible: cc.open; first: 130; rows: e.live.chat.cmds.map(c => ["/" + c[0], c[1]]) } } }
     Component { id: cPair; Column { spacing: 9
-        Row { spacing: 8; Txt { height: 32; text: "Відправ своєму боту:"; font.pixelSize: 13 } Rectangle { width: pc.implicitWidth + 24; height: 32; radius: 8; color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + e.live.chat.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; tip: "Скопіювати"; onClicked: { backend.copy("/start " + e.live.chat.code); App.toast("Скопійовано", "") } } Btn { text: "Новий код"; kind: "ghost"; enabled: e.idle; onClicked: e.act("pair_new") } }
+        Row { spacing: 8; Txt { height: 32; text: "Відправ своєму боту:"; font.pixelSize: 13 } Rectangle { width: pc.implicitWidth + 24; height: 32; radius: 0; color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + e.live.chat.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; tip: "Скопіювати"; onClicked: { backend.copy("/start " + e.live.chat.code); App.toast("Скопійовано", "") } } Btn { text: "Новий код"; kind: "ghost"; enabled: e.idle; onClicked: e.act("pair_new") } }
         Note { text: "Мають доступ: " + (e.live.chat.ids.join(", ") || "нікого") } } }
 
     Component { id: cQ; Column { spacing: 10
-        Rectangle { visible: !!e.got.q; width: parent.width; height: qt.height + 24; radius: 11; color: Theme.field; Txt { id: qt; x: 14; y: 12; width: parent.width - 28; text: e.got.q ? e.got.q.text : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 } }
+        Rectangle { visible: !!e.got.q; width: parent.width; height: qt.height + 24; radius: 0; color: Theme.field; Txt { id: qt; x: 14; y: 12; width: parent.width - 28; text: e.got.q ? e.got.q.text : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 } }
         Note { text: e.got.q ? "Питань у вибраних жанрах: " + e.got.q.count : "" }
         Row { spacing: 8; Btn { icon: "eye"; text: e.got.q ? "Інший приклад" : "Приклад"; enabled: e.idle; onClicked: e.act("q_sample", {fresh: false}, (r, h) => { if (r.ok) h.keep("q", r) }) }
             Btn { id: qb; property bool sure: false; icon: "send"; visible: !sure; text: e.host.doing === "q_now" ? "Надсилаю…" : "Надіслати зараз"; enabled: e.idle && e.live.bot.ok; onClicked: sure = true }
@@ -121,15 +121,15 @@ Item {
 
     Component { id: cPal; Column { spacing: 9; Lab { text: "Колір" }
         Flow { width: parent.width; spacing: 8
-            component Dot: Rectangle { id: dt; property color c; property string t; property bool on: false; signal hit(); width: dr.width + 24; height: 34; radius: 10; color: on ? Theme.a(Theme.accent, Theme.dark ? .26 : .14) : dh.hovered ? Theme.mix(Theme.fill, Theme.text, .1) : Theme.fill; border.width: 1; border.color: on ? Theme.accent : "transparent"
-                Row { id: dr; anchors.centerIn: parent; spacing: 8; Rectangle { width: 16; height: 16; radius: 8; color: dt.c; anchors.verticalCenter: parent.verticalCenter } Txt { text: dt.t; font.pixelSize: 13; font.weight: dt.on ? 600 : 500 } } HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: dt.hit() } }
-            Dot { c: Theme.dark ? "#2f7bf6" : "#2f6fe8"; t: "Як зараз у «Космосі»"; on: !e.v.tg_own_accent; onHit: e.host.set("tg_own_accent", false) }
-            Repeater { model: e.live.presets; Dot { required property var modelData; c: modelData[Theme.dark ? 2 : 1]; t: modelData[0]; on: !!e.v.tg_own_accent && e.live.preset === modelData[0]; onHit: e.act("preset", {name: modelData[0]}) } }
-            Dot { c: e.live.accent; t: "Свій…"; on: !!e.v.tg_own_accent && e.live.preset === "Власна"; onHit: { e.host.file = "accent"; backend.pickColor(e.live.accent) } } } } }
+            component Dot: Rectangle { id: dt; property color c; property string t; property bool on: false; signal hit(); width: dr.width + 24; height: 34; color: on ? Theme.pick : dh.hovered ? Theme.fill : Theme.card; border.width: 1; border.color: Theme.edge
+                Row { id: dr; anchors.centerIn: parent; spacing: 8; Rectangle { width: 16; height: 16; radius: 0; color: dt.c; anchors.verticalCenter: parent.verticalCenter } Txt { text: dt.t; font.pixelSize: 14; font.family: Theme.label; font.capitalization: Font.AllUppercase; color: dt.on ? Theme.pickInk : Theme.text } } HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: dt.hit() } }
+            Dot { c: "#c8f000"; t: "Лаймовий"; on: !e.v.own_accent; onHit: e.host.set("own_accent", false) }
+            Repeater { model: e.live.presets; Dot { required property var modelData; c: modelData[Theme.dark ? 2 : 1]; t: modelData[0]; on: !!e.v.own_accent && e.live.preset === modelData[0]; onHit: e.act("preset", {name: modelData[0]}) } }
+            Dot { c: e.live.accent; t: "Свій…"; on: !!e.v.own_accent && e.live.preset === "Власна"; onHit: { e.host.file = "accent"; backend.pickColor(e.live.accent) } } } } }
 
     Component { id: cTrash; Column { spacing: 6
         Note { visible: !e.live.trash.length; text: "Порожньо" }
-        Repeater { model: e.live.trash.slice(0, 40); Rectangle { id: tr; required property var modelData; width: parent.width; height: 46; radius: 10; color: Theme.field
+        Repeater { model: e.live.trash.slice(0, 40); Rectangle { id: tr; required property var modelData; width: parent.width; height: 46; radius: 0; color: Theme.field
             Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: ({post: "queue", ad: "ads", file: "files"})[tr.modelData.kind] || "files"; size: 17; color: Theme.muted }
             Column { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54 - tb.width; Txt { width: parent.width; text: App.clean(tr.modelData.t); font.pixelSize: 13; font.weight: 500 } Txt { width: parent.width; text: ({post: "Пост", ad: "Реклама", file: "Файл"})[tr.modelData.kind] + " · видалено " + tr.modelData.ago + " · ще " + tr.modelData.left + " " + App.plural(tr.modelData.left, "день", "дні", "днів"); font.pixelSize: 12; color: Theme.muted } }
             Row { id: tb; anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter } spacing: 5; Btn { visible: !td.on; icon: "undo"; text: "Повернути"; enabled: e.idle; onClicked: e.act("trash_restore", {slot: tr.modelData.slot}, () => App.refresh()) } Ask { id: td; text: "Видалити"; ask: "Назавжди?"; onAgreed: e.act("trash_del", {slot: tr.modelData.slot}) } } } }
@@ -178,7 +178,7 @@ Item {
         Lab { text: "Повна копія: налаштування, реклама й обкладинка одним архівом" }
         Row { spacing: 10; Sw { id: sc; anchors.verticalCenter: parent.verticalCenter; on: false; onToggled: z => on = z } Txt { height: 32; text: "з токеном і ключами Telegram"; font.pixelSize: 13 } Field { id: pw; width: 170; secret: true; hint: sc.on ? "Пароль (дуже раджу)" : "Пароль (необов'язково)" } }
         Row { spacing: 8; Btn { icon: "save"; text: e.host.doing === "full_backup" ? "Збираю…" : "Зробити копію"; enabled: e.idle; onClicked: e.act("full_backup", {secrets: sc.on, pw: pw.text}, (r, h) => { if (r.ok) pw.text = "" }) } Btn { text: "Відновити повну"; enabled: e.idle; onClicked: e.host.pick("backup", "backup") } }
-        Rectangle { visible: !!e.got.full; width: parent.width; height: 100; radius: 11; color: Theme.field; Column { x: 14; y: 12; width: parent.width - 28; spacing: 10; Txt { width: parent.width; font.pixelSize: 13; text: "Відновити з «" + (e.got.full ? e.got.full[0].split(/[\\/]/).pop() : "") + "»? Поточні налаштування заміняться." }
+        Rectangle { visible: !!e.got.full; width: parent.width; height: 100; radius: 0; color: Theme.field; Column { x: 14; y: 12; width: parent.width - 28; spacing: 10; Txt { width: parent.width; font.pixelSize: 13; text: "Відновити з «" + (e.got.full ? e.got.full[0].split(/[\\/]/).pop() : "") + "»? Поточні налаштування заміняться." }
             Row { spacing: 8; Field { id: fp; width: 190; secret: true; hint: "Пароль, якщо був" } Btn { kind: "acc"; text: "Відновити"; onClicked: { const p = e.got.full; e.act("full_restore", {paths: p, pw: fp.text}, (r, h) => { if (r.ok) { h.keep("full", null); h.load() } fp.text = "" }) } } Btn { text: "Скасувати"; onClicked: e.host.keep("full", null) } } } }
         Note { text: "Файл копії з'явиться в папці програми. Пароль ніде не зберігається." }
         Ask { text: "Скинути всі налаштування"; ask: "Скинути ВСІ налаштування до стандартних?"; yes: "Так, скинути"; onAgreed: e.act("reset_all", {}, (r, h) => h.load()) } } }

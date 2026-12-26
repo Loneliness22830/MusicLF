@@ -30,7 +30,7 @@ WD = ["Понеділок", "Вівторок", "Середа", "Четвер", 
 PROFILE_KEYS = ["default_times", "weekend_times", "daily_limit", "min_gap", "batch_per", "paused", "paused_until",
                 "q_enabled", "q_times", "notify", "quiet_from", "quiet_to", "confirm_on", "digest_enabled", "digest_time"]
 # після цих змін перемальовується вся програма (вигляд, меню)
-RERUN_KEYS = set(A.LOOK_KEYS) | {"ui_style", "tg_own_accent", "mode_follow", "ui_scale", "start_page", "hidden_pages",
+RERUN_KEYS = set(A.LOOK_KEYS) | {"ui_style", "tg_own_accent", "own_accent", "mode_follow", "ui_scale", "start_page", "hidden_pages",
                                  "menu_order", "menu_groups", "btn_emoji", "hotkeys", "tours_on", "lite_mode", "auto_lite",
                                  "paused", "sig_text", "view_batch", "view_queue", "view_ads", "view_history",
                                  "view_settings", "view_standby"}
@@ -579,7 +579,7 @@ def _allowed():
         for c in sec["cards"]:
             for fl in c["fields"]:
                 keys.add(fl["key"])
-    return keys | {"preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent"}
+    return keys | {"preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent", "own_accent"}
 
 
 def _bg(label, fn):
@@ -735,10 +735,10 @@ def action(name, data):  # noqa: C901 — одна точка входу для 
         p = str(data.get("name"))
         if p not in theme.PRESETS:
             return {"ok": False, "msg": "немає такої палітри"}
-        _sync(A.put(preset=p, accent=theme.PRESETS[p][S["mode"]], **({"tg_own_accent": True} if CTX["native"] else {})))
+        _sync(A.put(preset=p, accent=theme.PRESETS[p][S["mode"]], **({"tg_own_accent": True, "own_accent": True} if CTX["native"] else {})))
         return {"ok": True, "rerun": True}
     if name == "accent":
-        _sync(A.put(accent=str(data.get("color")), preset="Власна", **({"tg_own_accent": True} if CTX["native"] else {})))
+        _sync(A.put(accent=str(data.get("color")), preset="Власна", **({"tg_own_accent": True, "own_accent": True} if CTX["native"] else {})))
         return {"ok": True, "rerun": True}
     if name == "bg":
         _sync(A.put(bg_style=str(data.get("key"))))

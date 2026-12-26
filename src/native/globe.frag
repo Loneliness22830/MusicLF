@@ -88,5 +88,11 @@ void main() {
     col += vec3(.18, .46, .64) * lFront * .0 * rim * smoothstep(.72, 1., r);
     vec2 dc = floor(fc / 21.); vec2 dof = vec2(h2(dc + 1.7), h2(dc + 4.1)) * 17. + 2.; float dd = length(fc - dc * 21. - dof); col += vec3(.75, .9, 1.) * smoothstep(1.3, .2, dd) * step(.90, h2(dc + 8.8)) * .42 * smoothstep(1.25, .9, r) * smoothstep(.15, .7, r);
   }
-  col += (h2(fc) - .5) / 255.; O = vec4(pow(max(col, 0.), vec3(.86)), 1.) * qt_Opacity;
+  // бруталізм: чорно-біла друкарська планета — яскравість стає розміром крапок растру, вогні міст лишаються світлими
+  float lum = dot(max(col, 0.), vec3(.30, .52, .30)); float body = uFlat > .5 ? step(abs(p.x), 1.30) * step(abs(p.y), .65) : smoothstep(1.052, 1.04, r);
+  float gr = 4.0 * max(1., uR / 330.); vec2 hp = mat2(.7071, -.7071, .7071, .7071) * fc / gr, hc = fract(hp) - .5;
+  float tone = clamp(pow(lum, .62) * 1.12, 0., 1.), rad = sqrt(tone) * .72, ink = smoothstep(rad + .16, rad - .16, length(hc));
+  float stars = smoothstep(.10, .5, lum) * .8; vec3 paper = vec3(.953, .949, .929), dark = vec3(.039);
+  float v = mix(stars, max(ink * smoothstep(.02, .10, tone), smoothstep(.62, .95, lum)), body);
+  O = vec4(mix(dark, paper, clamp(v, 0., 1.)), 1.) * qt_Opacity;
 }

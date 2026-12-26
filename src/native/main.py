@@ -355,9 +355,9 @@ def main():
     win.setPersistentGraphics(False)
     win.setPersistentSceneGraph(False)  # сховане вікно не тримає пам'ять відеокарти
 
-    pix = QPixmap(str(ROOT / "icon.ico")) if (ROOT / "icon.ico").exists() else QPixmap()
+    pix = QPixmap(str(HERE / "icon.png"))
     if pix.isNull():
-        pix = QPixmap(str(HERE / "icon.png"))
+        pix = QPixmap(str(ROOT / "icon.ico"))
     icon = QIcon(pix)
     app.setWindowIcon(icon)
 
@@ -384,7 +384,7 @@ def main():
 
     def show():
         br.set_shown(True)
-        _dark_title(win, QColor(br.theme["side"]), br.theme["mode"] == "dark")
+        _dark_title(win, QColor("#0a0a0a"), True)
         if json.loads(br.pref("geom") or "{}").get("max") and not win.isVisible():
             win.showMaximized()
         else:
@@ -492,7 +492,7 @@ def main():
 
     beat = QTimer()
     beat.timeout.connect(every)
-    br.themeChanged.connect(lambda: _dark_title(win, QColor(br.theme["side"]), br.theme["mode"] == "dark"))
+    br.themeChanged.connect(lambda: _dark_title(win, QColor("#0a0a0a"), True))
     beat.start(30000)
 
     def new_version(version):

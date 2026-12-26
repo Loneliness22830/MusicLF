@@ -9,7 +9,7 @@ Rectangle {
     signal seen()
     signal acted()
     readonly property color c: !m ? Theme.accent : m.kind === "ok" ? Theme.good : m.kind === "warn" ? Theme.warn : m.kind === "info" ? Theme.accent : Theme.bad
-    visible: !!m; width: parent ? parent.width : 0; height: visible ? Math.max(tx.height + 24, 46) : 0; radius: 12; color: Theme.a(c, .13); border.color: Theme.a(c, .38)
+    visible: !!m; width: parent ? parent.width : 0; height: visible ? Math.max(tx.height + 24, 46) : 0; radius: 0; color: Theme.a(c, .13); border.color: Theme.a(c, .38)
     Icon { x: 15; anchors.verticalCenter: parent.verticalCenter; name: s.m && s.m.kind === "ok" ? "done" : s.m && s.m.kind === "info" ? "info" : "alert"; size: 18; color: s.c }
     Txt { id: tx; x: 45; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 45 - bs.width - 22; text: s.m ? s.m.text : ""; font.weight: 500; font.pixelSize: 13; wrapMode: Text.Wrap; elide: Text.ElideNone }
     Row { id: bs; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } spacing: 6

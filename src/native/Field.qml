@@ -10,10 +10,10 @@ Rectangle {
     property bool secret: false
     signal accepted()
     signal edited(string text)
-    implicitWidth: 200; implicitHeight: 32; radius: 9
+    implicitWidth: 200; implicitHeight: 32; radius: 0
     color: Theme.field
-    border.width: input.activeFocus ? 1.5 : 1
-    border.color: input.activeFocus ? Theme.accent : Theme.line
+    border.width: input.activeFocus ? 2 : 1
+    border.color: input.activeFocus ? Theme.link : Theme.edge
     Icon { id: ic; visible: !!f.icon; name: f.icon; size: 15; color: Theme.muted; x: 11; anchors.verticalCenter: parent.verticalCenter }
     MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: input.forceActiveFocus() }      // край поля й значок теж ставлять курсор
     TextInput {

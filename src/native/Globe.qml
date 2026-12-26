@@ -66,7 +66,7 @@ Item {
         anchors.fill: parent; visible: fx.status === ShaderEffect.Error; preferredRendererType: Shape.CurveRenderer
         ShapePath { strokeWidth: -1
             fillGradient: RadialGradient { centerX: g.cx + g.radius * .3; centerY: g.cy - g.radius * .25; focalX: centerX; focalY: centerY; centerRadius: g.radius * 1.3
-                GradientStop { position: 0; color: "#07101d" } GradientStop { position: .62; color: "#0c2338" } GradientStop { position: 1; color: "#5d9cc6" } }
+                GradientStop { position: 0; color: "#0a0a0a" } GradientStop { position: .62; color: "#1c1c1c" } GradientStop { position: 1; color: "#8f8e88" } }
             PathAngleArc { centerX: g.cx; centerY: g.cy; radiusX: g.radius; radiusY: g.radius; startAngle: 0; sweepAngle: 360 } }
     }
     SequentialAnimation { id: swap; ScriptAction { script: fx.opacity = 0 } NumberAnimation { target: fx; property: "opacity"; to: 1; duration: 320 } }

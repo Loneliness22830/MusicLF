@@ -42,10 +42,10 @@ Item {
 
     Txt { x: 16; y: 12; height: 32; width: parent.width - 60; text: "Звук для «" + (l.video ? l.video.name : "") + "»"; font.weight: 600; elide: Text.ElideMiddle }
     Btn { anchors { right: parent.right; rightMargin: 8 } y: 12; icon: "close"; kind: "ghost"; tip: "Закрити"; onClicked: { l.halt(); l.closed() } }
-    Rectangle { id: stage; x: 16; y: 52; width: parent.width - 32; height: Math.min(230, l.height * .32); radius: 12; color: "#000"; clip: true
+    Rectangle { id: stage; x: 16; y: 52; width: parent.width - 32; height: Math.min(230, l.height * .32); radius: 0; color: "#000"; clip: true
         Image { visible: vp.position < 1 && !vp.playing; anchors.fill: parent; source: l.probe ? l.probe.th : ""; fillMode: Image.PreserveAspectFit }
         VideoOutput { id: vo; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
-        Rectangle { visible: !!l.pick; anchors.centerIn: parent; width: 50; height: 50; radius: 25; color: Qt.rgba(0, 0, 0, .55); opacity: l.on && !sth.hovered ? 0 : 1; Icon { anchors.centerIn: parent; name: l.on ? "pause" : "play"; size: 25; color: "#fff" } }
+        Rectangle { visible: !!l.pick; anchors.centerIn: parent; width: 50; height: 50; radius: 0; color: Qt.rgba(0, 0, 0, .55); opacity: l.on && !sth.hovered ? 0 : 1; Icon { anchors.centerIn: parent; name: l.on ? "pause" : "play"; size: 25; color: "#fff" } }
         HoverHandler { id: sth; cursorShape: l.pick ? Qt.PointingHandCursor : Qt.ArrowCursor } TapHandler { enabled: !!l.pick; onTapped: l.on ? l.halt() : l.run() } }
 
     Column {
@@ -53,11 +53,11 @@ Item {
         x: 16; y: stage.y + stage.height + 12; width: parent.width - 32; spacing: 10
         Seg { value: l.mode; items: [{k: "chorus", t: "З приспіву"}, {k: "start", t: "З початку"}, {k: "custom", t: "Свій відрізок"}]; onPicked: k => l.mode = k }
         Column { visible: l.mode === "custom" && !!l.pick && l.d > 0; width: parent.width; spacing: 7
-            Rectangle { id: bar; width: parent.width; height: 40; radius: 9; color: Theme.field
+            Rectangle { id: bar; width: parent.width; height: 40; radius: 0; color: Theme.field
                 readonly property real k: l.d > 0 ? width / l.d : 0
                 Repeater { model: { const st = l.d > 300 ? 60 : l.d > 120 ? 30 : l.d > 40 ? 10 : 5; return Math.max(0, Math.ceil(l.d / st) - 1) } Rectangle { required property int index; readonly property real st: l.d > 300 ? 60 : l.d > 120 ? 30 : l.d > 40 ? 10 : 5; x: (index + 1) * st * bar.k; width: 1; height: bar.height; color: Theme.line } }
-                Rectangle { x: l.a * bar.k; width: Math.max(8, (l.b - l.a) * bar.k); height: parent.height; radius: 8; color: Theme.a(Theme.accent, .34); border.color: Theme.accent; border.width: 1.5
-                    Repeater { model: 2; Rectangle { required property int index; x: index ? parent.width - 5 : 1; y: 9; width: 4; height: 22; radius: 2; color: Theme.link } } }
+                Rectangle { x: l.a * bar.k; width: Math.max(8, (l.b - l.a) * bar.k); height: parent.height; radius: 0; color: Theme.a(Theme.accent, .34); border.color: Theme.accent; border.width: 1.5
+                    Repeater { model: 2; Rectangle { required property int index; x: index ? parent.width - 5 : 1; y: 9; width: 4; height: 22; radius: 0; color: Theme.link } } }
                 Rectangle { visible: ap.playing; x: ap.position / 1000 * bar.k; width: 2; height: parent.height; color: Theme.text }
                 MouseArea { anchors { fill: parent; leftMargin: -6; rightMargin: -6 } hoverEnabled: true; preventStealing: true; property string h; property real x0;
                     function side(x) { const p = l.a * bar.k, q = l.b * bar.k, n = q - p > 30 ? 9 : 0; return x > p - 10 && x < p + n ? "l" : x < q + 10 && x > q - n ? "r" : "m" }   // вузький відрізок тягнуть за середину property real a0; property real b0
@@ -79,11 +79,11 @@ Item {
         x: 10; y: top.y + top.height + 8; width: parent.width - 20; height: parent.height - y - 8; clip: true; model: l.view; boundsBehavior: Flickable.StopAtBounds
         section.property: "modelData.src"
         delegate: Column { id: dl; required property var modelData; required property int index; width: lv.width - 8
-            Txt { visible: dl.index === 0 || l.view[dl.index - 1].src !== dl.modelData.src; height: 28; leftPadding: 6; text: dl.modelData.src === "sounds" ? "ПАПКА «" + l.dir.toUpperCase() + "»" : "ПІСНІ З ПАПКИ"; font.pixelSize: 11; font.weight: 700; font.letterSpacing: .6; color: Theme.muted }
-            Rectangle { readonly property bool cur: !!l.pick && l.pick.id === dl.modelData.id; width: parent.width; height: 46; radius: 9; color: cur ? Theme.a(Theme.accent, .22) : lh.hovered ? Theme.a(Theme.text, .06) : "transparent"
+            Txt { visible: dl.index === 0 || l.view[dl.index - 1].src !== dl.modelData.src; height: 28; leftPadding: 6; text: dl.modelData.src === "sounds" ? "ПАПКА «" + l.dir.toUpperCase() + "»" : "ПІСНІ З ПАПКИ"; font.pixelSize: 11; font.family: Theme.label; font.letterSpacing: .4; color: Theme.muted }
+            Rectangle { readonly property bool cur: !!l.pick && l.pick.id === dl.modelData.id; width: parent.width; height: 46; radius: 0; color: cur ? Theme.a(Theme.accent, .22) : lh.hovered ? Theme.a(Theme.text, .06) : "transparent"
                 HoverHandler { id: lh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: parent.cur ? (l.on ? l.halt() : l.run()) : l.take(dl.modelData) }
                 Song { x: 6; y: -1; width: parent.width - 14; side: 36; m: Object.assign({}, dl.modelData, {u: ""}) } } }
     }
     Bar { view: lv; visible: lv.visibleArea.heightRatio < .999 }
-    Busy { anchors.fill: parent; radius: 15; job: l.busy ? {label: "Накладаю звук…", step: "Картинка не змінюється"} : null }
+    Busy { anchors.fill: parent; radius: 0; job: l.busy ? {label: "Накладаю звук…", step: "Картинка не змінюється"} : null }
 }

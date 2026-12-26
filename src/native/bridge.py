@@ -47,8 +47,6 @@ def _urls(x):
 
 def theme():
     import appsettings as A
-    import space_style
-
     import palette
 
     S = A.load()
@@ -58,14 +56,27 @@ def theme():
 
         win = windows_mode()
     S = dict(S, mode=palette.shown_mode(S, datetime.now(), win))
-    t = space_style.tokens(S)
-    out = {k: t[k] for k in ("bg", "side", "card", "field", "text", "text2", "muted", "faint", "accent", "link", "sel", "ico")}
-    out.update(fill=t["card2"], line=_hex(t["line"]), line2=_hex(t["line2"]), mode=S.get("mode", "dark"),
-               motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"))
-    if S.get("tg_own_accent"):
+    dark = S["mode"] == "dark"
+    out = dict(BRUT[dark], mode=S.get("mode", "dark"), motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"))
+    if S.get("own_accent"):
         out["accent"] = palette.effective_accent(S)
-        out["link"] = _mix(out["accent"], "#ffffff" if S["mode"] == "dark" else "#000000", 0.4 if S["mode"] == "dark" else 0.12)
+        out["link"] = _mix(out["accent"], "#ffffff" if dark else "#000000", 0.4 if dark else 0.25)
+        out["sel"] = _hex_a(out["accent"], .3 if dark else .35)
     return out
+
+
+# бруталізм: папір і чорнило; темна тема — ті самі форми на чорному
+LIME = "#c8f000"
+BRUT = {
+    False: {"bg": "#eceae4", "card": "#f5f4ef", "box": "#e6e4dd", "fill": "#dddbd3", "field": "#fbfaf6", "line": "#330a0a0a", "line2": "#0a0a0a", "edge": "#0a0a0a",
+            "text": "#0a0a0a", "text2": "#2c2b28", "muted": "#5f5d57", "faint": "#8a8880", "accent": LIME, "link": "#5b3df5", "sel": "#80c8f000", "ico": "#0a0a0a"},
+    True: {"bg": "#0a0a0a", "card": "#111111", "box": "#1a1a1a", "fill": "#262626", "field": "#0a0a0a", "line": "#26f3f2ed", "line2": "#8f8e88", "edge": "#454545",
+           "text": "#f3f2ed", "text2": "#d5d4ce", "muted": "#9a9993", "faint": "#6d6c67", "accent": LIME, "link": LIME, "sel": "#33c8f000", "ico": "#f3f2ed"},
+}
+
+
+def _hex_a(c, k):
+    return f"#{round(k * 255):02x}{c[1:]}"
 
 
 def _mix(a, b, k):

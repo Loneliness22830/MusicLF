@@ -63,9 +63,9 @@ Item {
     Item {
         id: win
         visible: !!h.s && h.view === "posts"; x: 34; y: st.visible ? st.y + st.height + 12 : 108; width: parent.width - 68; height: parent.height - y - 26
-        Card { anchors.fill: parent; radius: 16; from: Theme.dark ? "#142036" : "#ffffff"; to: Theme.dark ? "#0c1322" : "#f6f9fe" }
+        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
         Column { visible: !!h.s && !h.s.items.length; anchors.centerIn: parent; spacing: 8
-            Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "history"; size: 42; color: Theme.ico; weight: 1.2 } Txt { text: "Опублікованих постів ще немає"; font.pixelSize: 19; font.weight: 600 } Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Історія з'явиться після першої публікації"; color: Theme.muted } }
+            Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "history"; size: 42; color: Theme.ico; weight: 1.2 } Txt { text: "Опублікованих постів ще немає"; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2} Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Історія з'явиться після першої публікації"; color: Theme.muted } }
         Item {
             id: tools
             visible: !!h.s && h.s.items.length > 0; width: parent.width; height: 54
@@ -78,17 +78,17 @@ Item {
             delegate: Item { id: r; required property var modelData; readonly property var p: modelData.p || null; readonly property bool on: !!p && p.id === h.sel
                 width: list.width; height: p ? 66 : 38
                 Component.onCompleted: if (p) h.cover(p.id)
-                Row { visible: !r.p; x: 10; height: 38; spacing: 10; Txt { height: 38; topPadding: 8; text: (r.modelData.day || "").toUpperCase(); font.pixelSize: 12; font.weight: 700; font.letterSpacing: .6; color: Theme.muted } Rectangle { y: 22; height: 1; width: Math.max(0, r.width - x - 22); color: Theme.line } }
-                Rectangle { visible: !!r.p; x: 2; width: parent.width - 14; height: 64; radius: 11; color: r.on ? Theme.mix(Theme.card, Theme.accent, .3) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"; opacity: r.p && r.p.removed ? .6 : 1
-                    Rectangle { visible: r.on; width: 3; height: 42; radius: 2; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
-                    Rectangle { x: 10; y: 7; width: 50; height: 50; radius: 9; color: Theme.dark ? "#1a2438" : "#e6ecf6"; Icon { anchors.centerIn: parent; visible: !th.ready; name: "note"; size: 21; color: Theme.faint } RoundImg { id: th; anchors.fill: parent; radius: 9; source: r.p && h.cov[r.p.id] || "" } }
+                Row { visible: !r.p; x: 10; height: 38; spacing: 10; Txt { height: 38; topPadding: 8; text: (r.modelData.day || "").toUpperCase(); font.pixelSize: 12; font.family: Theme.label; font.letterSpacing: .4; color: Theme.muted } Rectangle { y: 22; height: 1; width: Math.max(0, r.width - x - 22); color: Theme.line } }
+                Rectangle { visible: !!r.p; x: 2; width: parent.width - 14; height: 64; radius: 0; color: r.on ? Theme.mix(Theme.card, Theme.accent, Theme.dark ? .16 : .42) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"; opacity: r.p && r.p.removed ? .6 : 1
+                    Rectangle { visible: r.on; width: 3; height: 42; radius: 0; anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
+                    Rectangle { x: 10; y: 7; width: 50; height: 50; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !th.ready; name: "note"; size: 21; color: Theme.faint } RoundImg { id: th; anchors.fill: parent; radius: 0; source: r.p && h.cov[r.p.id] || "" } }
                     Column { x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - rt.width - 20; spacing: 4
                         Txt { width: parent.width; text: r.p ? App.clean(r.p.title) : ""; font.weight: 600 }
                         Row { spacing: 5; Txt { visible: h.flt === "top"; text: r.p ? r.p.dt.slice(8, 10) + "." + r.p.dt.slice(5, 7) : ""; font.pixelSize: 12; color: Theme.muted; rightPadding: 4 } Tag { visible: !!r.p && r.p.via === "Telegram"; text: "Telegram"; ink: Theme.tg } Tag { visible: !!r.p && r.p.test; text: "тест"; ink: Theme.warn } Tag { visible: !!r.p && r.p.removed; text: "прибрано"; ink: Theme.muted } Tag { visible: !!r.p && r.p.best; text: "топ"; ink: Theme.goodInk } Tag { visible: !!r.p && r.p.keep && h.s.auto_del > 0; text: "лишається"; ink: Theme.link } } }
                     Column { id: rt; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } spacing: 5; width: 62
                         Txt { anchors.right: parent.right; text: r.p ? r.p.dt.slice(11, 16) : ""; font.pixelSize: 13; color: Theme.muted }
                         Txt { visible: !!r.p && !!r.p.views; anchors.right: parent.right; text: r.p && r.p.views ? App.num(r.p.views) : ""; font.pixelSize: 13; font.weight: 600 }
-                        Rectangle { visible: !!r.p && !!r.p.views; width: 62; height: 3; radius: 2; color: Theme.a(Theme.text, .1); Rectangle { height: 3; radius: 2; width: 62 * (r.p && r.p.views || 0) / h.most; color: Theme.accent } } }
+                        Rectangle { visible: !!r.p && !!r.p.views; width: 62; height: 3; radius: 0; color: Theme.a(Theme.text, .1); Rectangle { height: 3; radius: 0; width: 62 * (r.p && r.p.views || 0) / h.most; color: Theme.meter } } }
                     HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: h.choose(r.p.id) } } }
         }
         Bar { view: list; visible: tools.visible && list.visibleArea.heightRatio < .999 }
@@ -102,7 +102,7 @@ Item {
                 readonly property var p: h.p || {songs: [], passport: [], dt: "2026-01-01T00:00"}
                 readonly property bool below: width < 640
                 x: 22; y: 18; width: det.width - 44; height: Math.max(vb.visible ? vb.y + vb.height : 0, side.y + side.height)
-                Txt { id: ttl; height: 34; text: body.p.dt.slice(8, 10) + "." + body.p.dt.slice(5, 7) + "." + body.p.dt.slice(0, 4) + " о " + body.p.dt.slice(11, 16); font.pixelSize: 19; font.weight: 600 }
+                Txt { id: ttl; height: 34; text: body.p.dt.slice(8, 10) + "." + body.p.dt.slice(5, 7) + "." + body.p.dt.slice(0, 4) + " о " + body.p.dt.slice(11, 16); font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
                 Row { x: ttl.width + 12; y: 8; spacing: 5; Tag { visible: !!body.p.tname && (!body.below || body.width > 560); text: body.p.tname || ""; ink: body.p.test ? Theme.warn : Theme.muted } Tag { visible: !!body.p.removed; text: body.below ? "прибрано" : "прибрано з каналу"; ink: Theme.muted } }
                 Row { anchors.right: parent.right; spacing: 7; visible: h.ask === ""
                     Btn { visible: !!body.p.link; icon: "send"; text: body.below ? "" : "У Telegram"; tip: "Відкрити пост у Telegram"; onClicked: backend.web(body.p.link) }
@@ -111,13 +111,13 @@ Item {
                     Btn { icon: "files"; tip: "Відкрити папку поста"; onClicked: h.act("reveal", {id: h.sel}) }
                     Btn { visible: !!body.p.in_chan && !body.p.removed; icon: "eye"; kind: "red"; tip: "Прибрати пост із каналу"; onClicked: h.ask = "chan" }
                     Btn { icon: "trash"; kind: "red"; tip: "Прибрати з архіву програми (у кошик). Пост у каналі лишиться"; onClicked: h.ask = "del" } }
-                Rectangle { visible: h.ask !== ""; anchors.right: parent.right; height: 36; width: ar.width + 20; radius: 10; color: Theme.a(Theme.bad, .16)
+                Rectangle { visible: h.ask !== ""; anchors.right: parent.right; height: 36; width: ar.width + 20; radius: 0; color: Theme.a(Theme.bad, .16)
                     Row { id: ar; x: 14; height: parent.height; spacing: 8; Txt { height: 36; text: h.ask === "chan" ? "Прибрати з каналу? Підписники його більше не побачать" : "Прибрати з архіву? Канал не зміниться"; font.pixelSize: 13; font.weight: 500 }
                         Btn { text: "Так"; kind: "redfill"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const w = h.ask; h.ask = ""; App.freeFiles(); h.act(w === "chan" ? "chan" : "delete", {id: h.sel}) } } Btn { text: "Ні"; kind: "ghost"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: h.ask = "" } } }
                 VideoBox { id: vb; visible: !!body.p.vpath; y: 52; path: body.p.vpath || ""; thumb: body.p.probe && body.p.probe.th || ""; width: body.below ? body.width : wide ? Math.min(420, body.width * .48) : Math.min(272, body.width * .36); height: body.below ? 290 : wide ? width * 9 / 16 : Math.min(470, width * 16 / 9) }
                 Column { id: side; x: vb.visible && !body.below ? vb.width + 16 : 0; y: vb.visible && body.below ? vb.y + vb.height + 14 : 52; width: body.width - x; spacing: 12
                     Box { icon: "eye"; title: "Як зайшло"
-                        Row { spacing: 26; Column { Txt { text: body.p.views !== null && body.p.views !== undefined ? App.num(body.p.views) : "—"; font.pixelSize: 32; font.weight: 500; font.letterSpacing: -.8 } Txt { text: "переглядів"; font.pixelSize: 12; color: Theme.muted } }
+                        Row { spacing: 26; Column { Txt { text: body.p.views !== null && body.p.views !== undefined ? App.num(body.p.views) : "—"; font.pixelSize: 37; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2 } Txt { text: "переглядів"; font.pixelSize: 12; color: Theme.muted } }
                             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 4; Txt { text: "Вийшов " + h.day(body.p.dt.slice(0, 10)).toLowerCase() + " через " + (body.p.via === "бот" ? "бота" : "Telegram"); font.pixelSize: 13; color: Theme.text2 } Txt { text: "Займає " + (body.p.size || "—"); font.pixelSize: 13; color: Theme.muted } } }
                         Txt { visible: body.p.views === null || body.p.views === undefined; width: parent.width; text: h.s && h.s.tg_ok ? "Перегляди ще не відомі, натисни «Перегляди» вгорі" : "Перегляди видно лише з підключеним Telegram-акаунтом"; font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone }
                         Sw { visible: !!h.s && h.s.auto_del > 0 && !!body.p.in_chan && !body.p.removed; on: !!body.p.keep; text: "Не прибирати автоматично (інші зникають через " + (h.s ? h.s.auto_del : 0) + " дн.)"; onToggled: v => { h.act("keep", {id: h.sel, on: v}); h.p = Object.assign({}, h.p, {keep: v}) } } }
@@ -130,7 +130,7 @@ Item {
         }
         Bar { view: det; visible: det.visible && det.visibleArea.heightRatio < .999 }
         Spin { visible: tools.visible && !h.p && h.sel !== ""; x: (list.width + win.width) / 2; y: win.height / 2 }
-        Busy { anchors.fill: parent; radius: 16; job: h.s ? h.s.job : null }
+        Busy { anchors.fill: parent; radius: 0; job: h.s ? h.s.job : null }
     }
 
     // ================= статистика =================

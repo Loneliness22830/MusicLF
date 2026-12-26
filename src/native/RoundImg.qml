@@ -5,7 +5,7 @@ import QtQuick.Effects
 Item {
     id: r
     property alias source: im.source
-    property real radius: 8
+    property real radius: 0
     property int mode: Image.PreserveAspectCrop
     property bool soft: false      // розмита — як тло картки
     readonly property bool ready: im.status === Image.Ready

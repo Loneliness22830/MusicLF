@@ -25,7 +25,7 @@ Rectangle {
         ed.remove(s, e); ed.insert(s, t); ed.forceActiveFocus(); ed.select(s, s + t.length); edited(ed.text)
     }
     function insert(t) { const k = ed.cursorPosition, before = ed.text.slice(0, k); ed.insert(k, (before && !/\s$/.test(before) ? " " : "") + t); ed.forceActiveFocus(); edited(ed.text) }
-    width: parent ? parent.width : 0; height: Math.max(least, Math.min(most, ed.contentHeight + 22)); radius: 10
+    width: parent ? parent.width : 0; height: Math.max(least, Math.min(most, ed.contentHeight + 22)); radius: 0
     color: Theme.field; border.width: ed.activeFocus ? 1.5 : 1; border.color: ed.activeFocus ? Theme.accent : Theme.line
     Flickable {
         id: f

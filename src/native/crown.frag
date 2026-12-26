@@ -27,9 +27,9 @@ void main() {
     float dist = length(vec2(across, along - clamp(along, h0 + w, max(h0 + w, h1 - w)))) - w;
     float body = clamp(.5 - dist / uPx, 0., 1.);
     float lit = clamp((uPart - (i + .5) / N) * N * .8 + .5, 0., 1.) * uOn;
-    vec3 hot = mix(uAcc.rgb, vec3(1.), clamp(.12 + .52 * v, 0., 1.)); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
-    vec3 col = mix(vec3(.165, .212, .33), hot, lit);
-    float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .20 * lit * (1. - body);
+    vec3 hot = mix(uAcc.rgb, vec3(1.), 0.); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
+    vec3 col = mix(vec3(.30, .30, .29), hot, lit);
+    float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .0 * lit * (1. - body);
     float mask = smoothstep(uR * 1.03, uR * 1.07, r) * smoothstep(uR * 1.50, uR * 1.42, r);
     O = vec4(col * al + uAcc.rgb * glow * mask, al + glow * mask * .6);
   }

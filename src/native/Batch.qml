@@ -59,11 +59,11 @@ Item {
     Item {
         id: win
         x: 34; y: 108; width: parent.width - 68; height: parent.height - y - 26; visible: !!b.s
-        Card { anchors.fill: parent; radius: 16; from: Theme.dark ? "#142036" : "#ffffff"; to: Theme.dark ? "#0c1322" : "#f6f9fe" }
+        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
 
         Column { visible: !b.has; anchors.centerIn: parent; spacing: 9; width: 460
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "batch"; size: 42; color: Theme.ico; weight: 1.2 }
-            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "У папках поки порожньо"; font.pixelSize: 19; font.weight: 600 }
+            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "У папках поки порожньо"; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
             Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.3; color: Theme.muted; text: b.s ? "Відео (mp4) клади в папку «" + b.s.dirs.video + "», пісні (mp3) — у «" + b.s.dirs.music + "». Або надішли їх боту в Telegram." : "" }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; topPadding: 6; Btn { text: "Відкрити папку відео"; onClicked: b.act("open", {which: "video"}) } Btn { text: "Відкрити папку пісень"; onClicked: b.act("open", {which: "music"}) } } }
 
@@ -74,10 +74,10 @@ Item {
             readonly property var p: b.s && b.s.params || {times: []}
             Seg { value: b.per; items: b.s ? Object.keys(b.s.per_names).map(k => ({k: k, t: b.s.per_names[k]})) : []; onPicked: k => b.act("params", {set: {per: k}}) }
             Drop { tip: "Як добирати пісню до відео"; value: par.p.mode || ""; items: b.s ? Object.keys(b.s.modes).map(k => ({k: k, t: b.plain(b.s.modes[k])})) : []; onPicked: k => b.act("params", {set: {mode: k}}) }
-            Rectangle { width: 148; height: 32; radius: 9; color: Theme.fill
-                Btn { width: 32; kind: "ghost"; text: ""; Txt { anchors.centerIn: parent; text: "−"; font.pixelSize: 17; color: Theme.muted } enabled: par.p.count > 1; tip: "Менше постів"; onClicked: b.act("params", {set: {count: par.p.count - 1}}) }
+            Rectangle { width: 148; height: 32; color: Theme.card; border.color: Theme.edge
+                Btn { width: 32; kind: "ghost"; text: ""; Txt { anchors.centerIn: parent; text: "−"; font.pixelSize: 20; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; color: Theme.muted } enabled: par.p.count > 1; tip: "Менше постів"; onClicked: b.act("params", {set: {count: par.p.count - 1}}) }
                 Txt { anchors.centerIn: parent; text: "постів " + (par.p.count || 0) + " із " + (par.p.max || 0); font.pixelSize: 13; font.weight: 500 }
-                Btn { x: parent.width - 32; width: 32; kind: "ghost"; Txt { anchors.centerIn: parent; text: "+"; font.pixelSize: 17; color: Theme.muted } enabled: par.p.count < par.p.max; tip: "Більше постів"; onClicked: b.act("params", {set: {count: par.p.count + 1}}) } }
+                Btn { x: parent.width - 32; width: 32; kind: "ghost"; Txt { anchors.centerIn: parent; text: "+"; font.pixelSize: 20; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; color: Theme.muted } enabled: par.p.count < par.p.max; tip: "Більше постів"; onClicked: b.act("params", {set: {count: par.p.count + 1}}) } }
             Row { spacing: 7; Txt { height: 32; text: "з"; color: Theme.muted; font.pixelSize: 13 } DatePick { onlyDay: true; value: par.p.start || ""; onPicked: v => b.act("params", {set: {start: v}}) } }
             Row { spacing: 7; Txt { height: 32; text: "о"; color: Theme.muted; font.pixelSize: 13 } Times { width: Math.min(420, 90 * ((par.p.times || []).length + 1) + 30); value: par.p.times || []; onChanged: l => b.act("params", {set: {times: l}}) } }
             Btn { icon: "dice"; text: "Інші варіанти"; tip: "Скласти пропозиції заново, з іншими парами"; onClicked: b.act("again") }
@@ -110,11 +110,11 @@ Item {
                 readonly property var pr: b.probe(it.video)
                 width: list.width; height: 72
                 Rectangle {
-                    x: 2; width: parent.width - 14; height: 70; radius: 11; color: row.index === b.sel ? Theme.mix(Theme.card, Theme.accent, .3) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
-                    Rectangle { visible: row.index === b.sel; width: 3; height: 44; radius: 2; anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
+                    x: 2; width: parent.width - 14; height: 70; radius: 0; color: row.index === b.sel ? Theme.mix(Theme.card, Theme.accent, Theme.dark ? .16 : .42) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                    Rectangle { visible: row.index === b.sel; width: 3; height: 44; radius: 0; anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
                     Item { anchors.fill: parent; opacity: row.it.on ? 1 : .4
                         Txt { x: 8; width: 22; height: parent.height; horizontalAlignment: Text.AlignHCenter; text: row.index + 1; font.pixelSize: 12; color: Theme.muted }
-                        Rectangle { x: 36; y: 8; width: 54; height: 54; radius: 9; color: Theme.dark ? "#1a2438" : "#e6ecf6"; Icon { anchors.centerIn: parent; visible: !th.ready; name: "film"; size: 21; color: Theme.faint } RoundImg { id: th; anchors.fill: parent; radius: 9; source: row.pr && row.pr.th || "" } }
+                        Rectangle { x: 36; y: 8; width: 54; height: 54; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !th.ready; name: "film"; size: 21; color: Theme.faint } RoundImg { id: th; anchors.fill: parent; radius: 0; source: row.pr && row.pr.th || "" } }
                         Column { x: 102; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 102 - 56; spacing: 1
                             Txt { width: parent.width; text: row.v ? b.stem(row.v.name) : row.it.video ? "відео немає" : "без відео"; font.weight: 600 }
                             Txt { width: parent.width; text: b.songLine(row.it); font.pixelSize: 13; color: Theme.muted }
@@ -139,16 +139,16 @@ Item {
             readonly property string cur: !b.it ? "" : kind === "video" ? b.it.video : kind === "d8" ? b.it.d8 : b.it.songs[Number(kind.slice(4))] || ""
             width: parent ? parent.width : 0; spacing: 7
             Field { width: parent.width; icon: "search"; hint: pk.kind === "video" ? "Пошук відео" : "Пошук пісні чи виконавця"; onEdited: t => b.find = t }
-            Rectangle { width: parent.width; height: Math.min(286, Math.max(1, pl.count) * 48 + 8); radius: 10; color: Theme.field
+            Rectangle { width: parent.width; height: Math.min(286, Math.max(1, pl.count) * 48 + 8); radius: 0; color: Theme.field
                 Txt { visible: !pl.count; anchors.centerIn: parent; text: "Нічого не знайдено"; color: Theme.muted; font.pixelSize: 13 }
                 ListView { id: pl; anchors { fill: parent; margins: 4 } clip: true; boundsBehavior: Flickable.StopAtBounds; model: pk.pool
                     delegate: Rectangle { id: pr; required property var modelData; readonly property bool cur: modelData.rel === pk.cur; readonly property int used: modelData.rel ? b.usedBy(modelData.rel) : 0
-                        width: pl.width - 8; height: 48; radius: 9; color: cur ? Theme.a(Theme.accent, .2) : lh2.hovered ? Theme.a(Theme.text, .06) : "transparent"
+                        width: pl.width - 8; height: 48; radius: 0; color: cur ? Theme.a(Theme.accent, .2) : lh2.hovered ? Theme.a(Theme.text, .06) : "transparent"
                         HoverHandler { id: lh2; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { const k = pk.kind, r = pr.modelData.rel; b.pick = ""; App.freeFiles(); if (k === "video") b.set({video: r}); else if (k === "d8") b.set({d8: r}); else b.set({song: r, j: Number(k.slice(4))}) } }
                         Song { visible: pk.kind !== "video" && !!pr.modelData.rel; x: 6; width: parent.width - 18; side: 38; m: pk.kind !== "video" ? pr.modelData : null; note: pr.used ? "уже в пості " + pr.used : ""; opacity: pr.used ? .5 : 1 }
                         Row { visible: pk.kind === "video" || !pr.modelData.rel; x: 6; height: 48; spacing: 12; opacity: pr.used ? .5 : 1
-                            Rectangle { width: 38; height: 38; radius: 8; anchors.verticalCenter: parent.verticalCenter; color: Theme.dark ? "#1a2438" : "#e6ecf6"; Icon { anchors.centerIn: parent; name: pr.modelData.rel ? "film" : "wave"; size: 17; color: Theme.faint } RoundImg { anchors.fill: parent; radius: 8; source: (b.probe(pr.modelData.rel) || {}).th || "" } }
+                            Rectangle { width: 38; height: 38; radius: 0; anchors.verticalCenter: parent.verticalCenter; color: Theme.box; Icon { anchors.centerIn: parent; name: pr.modelData.rel ? "film" : "wave"; size: 17; color: Theme.faint } RoundImg { anchors.fill: parent; radius: 0; source: (b.probe(pr.modelData.rel) || {}).th || "" } }
                             Column { anchors.verticalCenter: parent.verticalCenter; Txt { width: pr.width - 70; text: pr.modelData.rel ? b.stem(pr.modelData.name || "") : "Зробить програма"; font.weight: 600 } Txt { width: pr.width - 70; font.pixelSize: 13; color: Theme.muted; text: !pr.modelData.rel ? "8D з пісні цього поста" + (b.s.ffmpeg ? "" : ", потрібен ffmpeg") : [(b.probe(pr.modelData.rel) || {}).dur ? App.dur(b.probe(pr.modelData.rel).dur) : "", b.size(pr.modelData.size || 0), pr.used ? "уже в пості " + pr.used : ""].filter(x => x).join(" · ") } } } } }
                 Bar { view: pl } }
         }
@@ -167,7 +167,7 @@ Item {
                 readonly property var pr: b.probe(it.video)
                 readonly property bool below: width < 600
                 x: 20; y: 14; width: det.width - 40; height: Math.max(vb.visible ? vb.y + vb.height : 0, side.y + side.height)
-                Txt { id: tt; height: 32; text: "Пост " + (b.sel + 1); font.pixelSize: 19; font.weight: 600 }
+                Txt { id: tt; height: 32; text: "Пост " + (b.sel + 1); font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
                 Flow { id: whys; x: tt.width + 14; y: 7; width: parent.width - x - 130; height: 19; clip: true; spacing: 6; Repeater { model: body.it.why || []; Tag { required property string modelData; most: whys.width; text: modelData; ink: /пасує|вже ставив|зайшло/.test(modelData) ? Theme.goodInk : Theme.muted } } }
                 Sw { anchors.right: parent.right; y: 1; on: body.it.on; text: body.it.on ? "створити" : "пропустити"; onToggled: v => b.set({on: v}) }
                 VideoBox { id: vb; visible: !!body.v; y: 44; path: body.v ? App.root(body.v.rel) : ""; thumb: body.pr && body.pr.th || ""
@@ -211,7 +211,7 @@ Item {
                 Sw { anchors.verticalCenter: parent.verticalCenter; visible: !!b.s && b.s.tg_ok && b.dates.length > 0; text: "одразу в Telegram"; on: !!b.s && b.s.push; onToggled: v => b.act("target", {target: b.s.target, push: v}) }
                 Btn { implicitHeight: 40; pad: 20; kind: "acc"; enabled: b.on.length > 0 && !!b.s && !b.s.errors.length && !b.s.job; text: "Створити " + b.on.length + " " + App.plural(b.on.length, "пост", "пости", "постів"); onClicked: { App.freeFiles(); b.act("create", {push: b.s.push}) } } }
         }
-        Busy { anchors.fill: parent; radius: 16; job: b.s && b.s.job ? {label: "Створюю пости…", step: b.s.job.step, part: Math.min(.96, (b.s.job.n || 0) / Math.max(1, b.s.job.total || 1))} : null }
+        Busy { anchors.fill: parent; radius: 0; job: b.s && b.s.job ? {label: "Створюю пости…", step: b.s.job.step, part: Math.min(.96, (b.s.job.n || 0) / Math.max(1, b.s.job.total || 1))} : null }
     }
     Spin { anchors.centerIn: parent; visible: !b.s }
 }

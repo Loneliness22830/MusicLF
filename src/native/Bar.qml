@@ -9,10 +9,10 @@ Item {
     visible: view.visibleArea.heightRatio < .999
     Rectangle {
         id: knob
-        x: 2; width: 6; radius: 3
+        x: 2; width: 5; radius: 0
         y: bar.view.visibleArea.yPosition * bar.height
         height: Math.max(34, bar.view.visibleArea.heightRatio * bar.height)
-        color: Theme.text; opacity: drag.pressed ? .34 : drag.containsMouse ? .26 : bar.view.moving ? .2 : .11
+        color: Theme.text; opacity: drag.pressed ? .9 : drag.containsMouse ? .7 : bar.view.moving ? .5 : .3
         Behavior on opacity { NumberAnimation { duration: 160 } }
     }
     MouseArea {

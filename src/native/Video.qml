@@ -20,7 +20,7 @@ Item {
     HoverHandler { id: hov }
     TapHandler { onTapped: mp.playing ? mp.pause() : mp.play() }
     Rectangle {
-        anchors.centerIn: parent; width: 54; height: 54; radius: 27; color: Qt.rgba(0, 0, 0, .55); visible: !mp.playing
+        anchors.centerIn: parent; width: 54; height: 54; radius: 0; color: Qt.rgba(0, 0, 0, .55); visible: !mp.playing
         Icon { anchors.centerIn: parent; name: "play"; color: "#fff"; size: 26 }
     }
     Rectangle {
@@ -31,8 +31,8 @@ Item {
         Icon { anchors { right: parent.right; rightMargin: 12 } y: 29; name: ao.muted ? "mute" : "volume"; size: 18; color: "#fff"; TapHandler { onTapped: ao.muted = !ao.muted } }
         Rectangle {
             id: line
-            x: 12; y: 20; width: parent.width - 24; height: 4; radius: 2; color: Qt.rgba(1, 1, 1, .28)
-            Rectangle { height: 4; radius: 2; color: Theme.accent; width: mp.duration ? parent.width * mp.position / mp.duration : 0 }
+            x: 12; y: 20; width: parent.width - 24; height: 4; radius: 0; color: Qt.rgba(1, 1, 1, .28)
+            Rectangle { height: 4; radius: 0; color: Theme.accent; width: mp.duration ? parent.width * mp.position / mp.duration : 0 }
             MouseArea { anchors { fill: parent; topMargin: -9; bottomMargin: -7 } cursorShape: Qt.PointingHandCursor
                 function to(x) { mp.position = Math.max(0, Math.min(1, x / width)) * mp.duration }
                 onPressed: e => to(e.x); onPositionChanged: e => to(e.x) }
