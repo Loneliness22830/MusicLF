@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import "cities.js" as CitiesData
 
 // Екран очікування. Усі розміри — у частках макета 1360×990 (u), тож він завжди рівно на все вікно.
 Rectangle {
@@ -10,6 +11,7 @@ Rectangle {
     property real skew: 0
     property real now: Date.now()
     readonly property real u: Math.max(.6, Math.min(width / 1360, height / 990)) * 10
+    readonly property real calm: 1 - globe.near          // роздивляємось карту — картки відступають
     readonly property color popInk: Theme.mix(Theme.night, Theme.paper, .06)      // тло списків, що спливають
     readonly property color dim: Theme.ash
     readonly property color edge: Theme.nightEdge
@@ -50,12 +52,16 @@ Rectangle {
         anchors.fill: parent
         readonly property real l: 28.2 * sb.u
         readonly property real r: 24.6 * sb.u
-        cx: l + (width - l - r) / 2 + 1.2 * sb.u; cy: height * .515
-        radius: (flat ? 1 : .775) * Math.min(35 * sb.u, (width - l - r) * .45)
+        cx: (l + (width - l - r) / 2 + 1.2 * sb.u) * (1 - near) + width / 2 * near; cy: height * (.515 + .025 * near)
+        base: (flat ? 1 : .775) * Math.min(35 * sb.u, (width - l - r) * .45)
         wave: sb.s ? sb.s.next && sb.s.next.wave || sb.s.wave : ""
         alive: !!sb.s && !!sb.s.next
         part: alive ? Math.max(0, Math.min(1, (sb.s.next.ts - sb.now - sb.skew) / Math.max(60000, sb.s.next.ts - sb.s.next.from))) : 0
     }
+
+    // над картою шапка має читатись
+    Rectangle { width: parent.width; height: 17 * u; opacity: globe.near; visible: opacity > .01; gradient: Gradient { GradientStop { position: 0; color: Theme.a(Theme.night, .94) } GradientStop { position: .55; color: Theme.a(Theme.night, .6) } GradientStop { position: 1; color: Theme.a(Theme.night, 0) } }
+        MouseArea { width: parent.width; height: 15 * u; hoverEnabled: true } }      // клік по шапці не має діставати до міст під нею
 
     // ---- шапка ----
     Rectangle {
@@ -91,16 +97,16 @@ Rectangle {
             width: 18 * u; height: 4 * u; radius: Theme.r(.9 * u); color: popInk; border.color: q.activeFocus ? Theme.nightAccent : edge
             property var hits: {
                 const t = q.text.trim().toLowerCase(); if (!t) return []
-                const a = App.info.pages.filter(p => p.key !== "standby" && p.name.toLowerCase().includes(t)).map(p => ({t: p.name, s: "сторінка", k: p.key}))
+                const a = App.info.pages.filter(p => p.key !== "standby" && p.name.toLowerCase().includes(t)).map(p => ({t: p.name, s: "сторінка", k: p.key})).concat(CitiesData.UA.filter(c => c[0].toLowerCase().startsWith(t)).slice(0, 6).map(c => ({t: c[0], s: c[4].replace("область", "обл."), city: c})))
                 return a.concat(((sb.s && sb.s.up) || []).filter(x => (x.title + " " + x.id).toLowerCase().includes(t)).map(x => ({t: x.title, s: x.when, k: "queue", n: x.id}))).slice(0, 9)
             }
             property int at: 0
             onHitsChanged: at = 0
-            function pick(h) { if (!h) return; if (h.n) App.setPref("q_name", h.n); App.go(h.k) }
+            function pick(h) { if (!h) return; if (h.city) { q.text = ""; q.focus = false; globe.look(h.city[1], h.city[2], 14000 / globe.base); return } if (h.n) App.setPref("q_name", h.n); App.go(h.k) }
             Icon { x: 1.3 * u; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 1.6 * u; color: dim }
             TextInput { id: q; anchors { fill: parent; leftMargin: 3.8 * u; rightMargin: 1 * u } verticalAlignment: TextInput.AlignVCenter; clip: true; color: Theme.paper; font.family: Theme.font; font.pixelSize: 1.4 * u; selectionColor: Theme.nightAccent
                 Keys.onEscapePressed: { text = ""; focus = false } onAccepted: find.pick(find.hits[find.at]); Keys.onDownPressed: find.at = Math.min(find.hits.length - 1, find.at + 1); Keys.onUpPressed: find.at = Math.max(0, find.at - 1) }
-            T { visible: !q.text; x: 3.8 * u; height: parent.height; text: "Пошук"; color: dim }
+            T { visible: !q.text; x: 3.8 * u; height: parent.height; text: "Пошук чи місто"; color: dim }
             Rectangle {
                 visible: q.activeFocus && !!q.text; y: parent.height + 6; width: Math.max(parent.width, 340); height: Math.max(1, find.hits.length) * 38 + 12; radius: Theme.r(1.1 * u); color: popInk; border.color: edge
                 T { visible: !find.hits.length; x: 16; height: parent.height; text: "Нічого не знайшлося"; color: dim; font.pixelSize: 13 }
@@ -131,14 +137,13 @@ Rectangle {
     Row {
         anchors { right: parent.right; rightMargin: 3 * u } y: 10.6 * u; spacing: 1.1 * u; z: 5
         Seg { dusk: true; cell: Math.max(28, 3.8 * u); value: globe.day; items: [{k: false, icon: "moon", tip: "Ніч: видно вогні міст"}, {k: true, icon: "sun", tip: "День: видно рельєф"}]; onPicked: k => globe.day = k }
-        Seg { dusk: true; cell: Math.max(28, 3.8 * u); value: globe.flat; items: [{k: false, icon: "cube", t: "3D"}, {k: true, icon: "map", t: "2D"}]; onPicked: k => globe.flat = k }
+        Seg { dusk: true; cell: Math.max(28, 3.8 * u); visible: globe.near < .5; value: globe.flatMap; items: [{k: false, icon: "cube", t: "3D"}, {k: true, icon: "map", t: "2D"}]; onPicked: k => globe.flatMap = k }
     }
 
     // ---- ліва колонка ----
     Item {
         x: 2.8 * u; y: 18.8 * u; width: 25.4 * u; height: parent.height - y - 3.6 * u
-        opacity: s ? 1 : .35
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        opacity: (s ? 1 : .35) * sb.calm; visible: opacity > .01
         Item {
             id: total
             width: parent.width; height: 11.4 * u; z: 4
@@ -187,7 +192,7 @@ Rectangle {
 
     // ---- наступний пост ----
     Item {
-        x: 29.8 * u; y: parent.height - height - 12.4 * u; width: 28 * u; height: 15.4 * u; z: 6
+        x: 29.8 * u; y: parent.height - height - 12.4 * u; width: 28 * u; height: 15.4 * u; z: 6; opacity: sb.calm; visible: opacity > .01
         Glass { anchors.fill: parent }
         Rectangle { x: 2.1 * u; y: 2.4 * u; width: 1 * u; height: width; radius: Theme.r(width / 2); color: s && !s.next ? Theme.warn : Theme.nightAccent }
         T { x: 4.1 * u; y: 1.9 * u; text: "Наступний пост" + (s && s.next && s.next.ts > sb.now + sb.skew ? " через" : ""); font.weight: 600 }
@@ -213,7 +218,7 @@ Rectangle {
         HoverHandler { id: rh } Tip { text: rg.tip; shown: rh.hovered }
     }
     Row {
-        anchors { right: parent.right; rightMargin: 27.6 * u; bottom: parent.bottom; bottomMargin: 2.8 * u } spacing: 1.8 * u; z: 4
+        anchors { right: parent.right; rightMargin: 27.6 * u; bottom: parent.bottom; bottomMargin: 2.8 * u } spacing: 1.8 * u; z: 4; opacity: sb.calm; visible: opacity > .01
         Ring { pct: s && s.today_all ? s.today / s.today_all * 100 : 0; label: "Сьогодні"; c: Theme.warn; tip: s ? "Сьогодні вийшло " + s.today + " із " + s.today_all : "" }
         Ring { pct: s ? s.week_days / 7 * 100 : 0; label: "Тиждень"; c: Theme.nightAccent; tip: s ? "Пости заплановано на " + s.week_days + " із 7 найближчих днів" : "" }
     }
@@ -221,7 +226,7 @@ Rectangle {
     // ---- права колонка ----
     Item {
         id: area
-        anchors { right: parent.right; rightMargin: 3 * u } y: 18.8 * u; width: 21.6 * u; height: 21.8 * u; z: 5; opacity: s ? 1 : .35
+        anchors { right: parent.right; rightMargin: 3 * u } y: 18.8 * u; width: 21.6 * u; height: 21.8 * u; z: 5; opacity: (s ? 1 : .35) * sb.calm; visible: opacity > .01
         readonly property var a: s ? s.area : null
         readonly property var pts: a && a.pts.length ? App.scale(a.pts, width - 2, 3 * u, 8.4 * u) : [[0, 5 * u], [width - 2, 5 * u]]
         readonly property string line: App.smooth(pts)
@@ -245,7 +250,7 @@ Rectangle {
     }
     Item {
         id: qty
-        anchors { right: parent.right; rightMargin: 3 * u; bottom: parent.bottom; bottomMargin: 2.8 * u } width: 21.6 * u; height: Math.min(43 * u, parent.height - 18.8 * u - 21.8 * u - 4.8 * u); opacity: s ? 1 : .35
+        anchors { right: parent.right; rightMargin: 3 * u; bottom: parent.bottom; bottomMargin: 2.8 * u } width: 21.6 * u; height: Math.min(43 * u, parent.height - 18.8 * u - 21.8 * u - 4.8 * u); opacity: (s ? 1 : .35) * sb.calm; visible: opacity > .01
         readonly property var parts: s ? s.h.parts : []
         readonly property real most: Math.max(1, ...parts.map(p => p.pct))
         Glass { anchors.fill: parent }
@@ -267,4 +272,25 @@ Rectangle {
                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: .8 * u; height: width; radius: Theme.r(width / 2); color: sb.bars[index] } T { x: 1.9 * u; height: parent.height; text: modelData.name; font.pixelSize: 1.35 * u }
                 T { anchors.right: parent.right; height: parent.height; text: modelData.avg !== null ? "≈ " + App.num(modelData.avg) + " перегл." : modelData.n + " пост."; color: dim; font.pixelSize: 1.25 * u } } } }
     }
+
+    // ---- наближення планети ----
+    Row {
+        id: zb
+        z: 7; spacing: .8 * u; height: 3.8 * u
+        x: globe.cx - width / 2; y: sb.height - height - 2.6 * u
+        component ZKey: Rectangle { id: zk; property string icon; property string t; property string tip; property bool on: true; signal hit()
+            width: t ? zt.implicitWidth + 2.6 * sb.u : height; height: Math.max(28, 3.8 * sb.u); radius: Theme.r(.9 * sb.u); opacity: on ? 1 : .4
+            color: zh.containsMouse && on ? Theme.coal : Theme.mix(Theme.night, Theme.nightCard, .5); border.color: sb.edge
+            Icon { visible: !zk.t; anchors.centerIn: parent; name: zk.icon; size: 1.7 * sb.u; color: Theme.paper; weight: 2 }
+            T { id: zt; visible: !!zk.t; anchors.centerIn: parent; text: zk.t; font.pixelSize: 1.35 * sb.u; font.weight: 600 }
+            MouseArea { id: zh; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (zk.on) zk.hit() } Tip { text: zk.tip; shown: zh.containsMouse }
+            Accessible.role: Accessible.Button; Accessible.name: zk.t || zk.tip }
+        ZKey { icon: "minus"; on: globe.zoom > 1.02; tip: "Віддалити (−)"; onHit: globe.zoomAt(-.5, globe.cx, globe.cy) }
+        ZKey { icon: "plus"; on: globe.zoom < globe.maxZoom * .99; tip: "Наблизити (+ або коліщатко)"; onHit: globe.zoomAt(.5, globe.cx, globe.cy) }
+        ZKey { t: "Україна"; tip: "Показати Україну з областями й містами"; onHit: globe.ukraine() }
+        ZKey { visible: globe.near > .3; t: "Назад до планети"; tip: "Esc"; onHit: globe.reset() }
+    }
+    Shortcut { sequences: ["+", "="]; onActivated: globe.zoomAt(.5, globe.cx, globe.cy) }
+    Shortcut { sequence: "-"; onActivated: globe.zoomAt(-.5, globe.cx, globe.cy) }
+    Shortcut { sequence: "Escape"; enabled: globe.near > .05 && root.visibility !== Window.FullScreen && !q.activeFocus; onActivated: globe.reset() }
 }

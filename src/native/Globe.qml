@@ -2,13 +2,20 @@ import QtQuick
 import QtQuick.Shapes
 
 // Планета каналу: навколо — звукова корона наступної пісні, від домашньої точки (Україна) розходяться промені. Крутиться мишкою,
-// подвійний клік переставляє домашню точку. На слабкій відеокарті сама зменшує деталізацію.
+// подвійний клік переставляє домашню точку.
+// Коліщатко наближає: з'являються кордони, області й міста (карту регіону завантажує лише тоді). На слабкій відеокарті сама зменшує деталізацію.
 Item {
     id: g
     property real cx: width / 2
     property real cy: height / 2
-    property real radius: 300
-    property bool flat: App.pref("globe_flat", false)
+    property real base: 300                  // радіус без наближення
+    property real lz: 0                      // наближення (логарифм): так воно рівномірне на око
+    readonly property real zoom: Math.exp(lz)
+    readonly property real near: Math.max(0, Math.min(1, (zoom - 1.12) / .8))     // 0 — звичайна планета, 1 — роздивляємось
+    readonly property real maxZoom: 45000 / base
+    readonly property real radius: base * zoom
+    property bool flatMap: App.pref("globe_flat", false)
+    readonly property bool flat: flatMap && lz < .02      // наближаємо завжди кулю: на ній форми країн не розтягнуті
     property bool day: App.pref("globe_day", false)
     property bool still: !Theme.motion
     property real lon: 21
@@ -26,9 +33,27 @@ Item {
     property real pinY: 0
     property bool pinSeen: false
     readonly property real rad: Math.PI / 180
-    onFlatChanged: { App.setPref("globe_flat", flat); swap.restart() }
+    onFlatMapChanged: { App.setPref("globe_flat", flatMap); if (flatMap) reset() }
+    onFlatChanged: swap.restart()
     onDayChanged: { App.setPref("globe_day", day); swap.restart() }
-    onLonChanged: place(); onLatChanged: place(); onRadiusChanged: place(); onCxChanged: place(); onCyChanged: place(); onPinChanged: place()
+    onLonChanged: place(); onLatChanged: place(); onRadiusChanged: { steady(); place() } onCxChanged: place(); onCyChanged: place(); onPinChanged: place()
+    // наближення тримає під мишкою ту саму точку землі
+    property var hold: null
+    function steady() { if (hold && zoom > 1.02) for (let i = 0; i < 3; i++) { const q = geo(hold.x, hold.y); if (!q) break; lon += norm(hold.p[0] - q[0]); lat = Math.max(-80, Math.min(80, lat + hold.p[1] - q[1])) } }
+    function zoomAt(k, x, y) {
+        fly.stop(); vx = 0; const from = zoomer.running ? zoomer.to : lz, at = geo(x, y)
+        const top = at && at[0] > 13 && at[0] < 49 && at[1] > 41 && at[1] < 57 ? maxZoom : Math.max(zoom, 3200 / base)      // докладна карта є лише для нашого регіону, далі було б розмито
+        const to = Math.max(0, Math.min(Math.log(top), from + k)), p = to > from ? at : null; hold = p ? {x: x, y: y, p: p} : null
+        zoomer.to = to; zoomer.restart()
+    }
+    function look(o, a, z) { zoomer.stop(); hold = null; vx = 0; fly.o = lon + norm(o - lon); fly.a = a; fly.z = Math.log(z); fly.restart() }
+    function ukraine() { look(31.3, 48.55, Math.min(maxZoom, Math.min(width * .82 / 13.2, (height - 150) / 9.0) * 57.3 / base)) }
+    function reset() { look(pin[0] - 9, Math.max(-30, Math.min(34, pin[1] * .56)), 1) }
+    NumberAnimation { id: zoomer; target: g; property: "lz"; duration: Theme.motion ? 260 : 0; easing.type: Easing.OutCubic }
+    ParallelAnimation { id: fly; property real o; property real a; property real z; readonly property int ms: Theme.motion ? 1300 : 0
+        NumberAnimation { target: g; property: "lon"; to: fly.o; duration: fly.ms * .8; easing.type: Easing.InOutCubic }
+        NumberAnimation { target: g; property: "lat"; to: fly.a; duration: fly.ms * .8; easing.type: Easing.InOutCubic }
+        NumberAnimation { target: g; property: "lz"; to: fly.z; duration: fly.ms; easing.type: Easing.InOutCubic } }
     function norm(d) { return ((d + 540) % 360 + 360) % 360 - 180 }
     function place() {
         if (flat) { const d = norm(pin[0] - lon); pinX = cx + d / 180 * 1.3 * radius; pinY = cy - pin[1] / 90 * .65 * radius; pinSeen = Math.abs(d) < 165; return }
@@ -44,10 +69,21 @@ Item {
     }
 
     Image { id: map; source: "earth.png"; asynchronous: true; mipmap: true; visible: false; cache: false }
+    // докладна карта регіону: лише поки роздивляємось, потім пам'ять звільняється
+    readonly property bool detail: zoom > 1.25
+    Image { id: reg; source: g.detail ? "region.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
+    Image { id: lin; source: g.detail ? "borders.png" : ""; asynchronous: true; visible: false; cache: false }
     ShaderEffect {
         id: fx
         anchors.fill: parent
         property variant tMap: map
+        property variant tReg: reg
+        property variant tLin: lin
+        property real uZoom: g.zoom
+        property real det: reg.status === Image.Ready && lin.status === Image.Ready ? 1 : 0
+        Behavior on det { NumberAnimation { duration: Theme.motion ? 450 : 0 } }
+        property real uDet: g.detail ? det * Math.max(0, Math.min(1, (g.zoom - 1.3) / 1.1)) : 0
+        property color uLine: Theme.nightAccent
         property real uR: g.radius
         property real uT: g.still ? 0 : g.t
         property real uDay: g.day ? 1 : 0
@@ -83,29 +119,30 @@ Item {
         property real sum: 0
         property int n: 0
         property int lag: -1
-        interval: 33; repeat: true
+        interval: g.zoom > 2 && !drag.pressed && g.vx === 0 ? 100 : 33; repeat: true      // зблизька рухаються лише вогники
         running: backend.shown && root.visibility !== Window.Minimized && (!g.still || g.vx !== 0) && map.status === Image.Ready
         onRunningChanged: { last = 0; sum = 0; n = 0 }
         onTriggered: {
             const now = Date.now(), dt = last ? Math.min(100, now - last) : 33
-            if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; lag = av > 62 ? lag + 1 : Math.min(lag, 0)
+            if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; if (g.zoom > 1.05) lag = -1; else lag = av > 62 ? lag + 1 : Math.min(lag, 0)
                 if (lag >= 2 && !backend.keepQuality) { lag = 0; if (g.quality > .5) g.quality = Math.max(.5, g.quality * .78); else g.still = true } } }
             last = now; g.t += dt / 1000
             if (drag.pressed) { idle = now; return }
-            if (Math.abs(g.vx) > .002) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
+            if (Math.abs(g.vx) > .002 / g.zoom) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0
-                if (now - idle > 9000) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
+                if (now - idle > 9000 && g.lz < .1 && !fly.running) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
         }
     }
 
-    Crown { g: g }
-    Beams { anchors.fill: parent; g: g; opacity: fx.uReady }
+    Item { anchors.fill: parent; opacity: 1 - g.near; visible: opacity > .01
+        Crown { g: g }
+        Beams { anchors.fill: parent; g: g; opacity: fx.uReady } }
 
     // домашня точка: звідси канал розсилає музику
     Item {
-        x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 ? 1 : 0
+        x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 && g.zoom < 2 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
-        readonly property real s: g.radius * .15
+        readonly property real s: g.base * .15
         readonly property real k: g.still ? 0 : g.t % 3.2 / 3.2
         Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.nightAccent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
         Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.nightAccent, .26) }
@@ -118,10 +155,15 @@ Item {
         id: drag
         anchors.fill: parent; cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         property real x0; property real y0; property real lon0; property real lat0; property real at
-        onPressed: e => { x0 = e.x; y0 = e.y; lon0 = g.lon; lat0 = g.lat; at = Date.now(); g.vx = 0 }
-        onPositionChanged: e => { const k = g.flat ? 180 / (1.3 * g.radius) : 57.3 / g.radius, now = Date.now(), nl = lon0 - (e.x - x0) * k
-            g.vx = (nl - g.lon) / Math.max(8, now - at) * .6 + g.vx * .4; at = now; g.lon = nl; if (!g.flat) g.lat = Math.max(-75, Math.min(75, lat0 + (e.y - y0) * k)) }
-        onReleased: { if (Date.now() - at > 80) g.vx = 0; g.vx = Math.max(-.12, Math.min(.12, g.vx)) }
-        onDoubleClicked: e => { const p = g.geo(e.x, e.y); if (p) { g.pin = [+p[0].toFixed(2), +p[1].toFixed(2)]; App.setPref("globe_home", g.pin) } }
+        onPressed: e => { fly.stop(); zoomer.stop(); g.hold = null; x0 = e.x; y0 = e.y; lon0 = g.lon; lat0 = g.lat; at = Date.now(); g.vx = 0 }
+        onPositionChanged: e => { const k = g.flat ? 180 / (1.3 * g.radius) : 57.3 / g.radius / (1 + g.near * (1 / Math.cos(g.lat * g.rad) - 1)), now = Date.now(), nl = lon0 - (e.x - x0) * k
+            g.vx = (nl - g.lon) / Math.max(8, now - at) * .6 + g.vx * .4; at = now; g.lon = nl; if (!g.flat) g.lat = Math.max(-75, Math.min(75, lat0 + (e.y - y0) * 57.3 / g.radius)) }
+        onWheel: w => g.zoomAt(w.angleDelta.y / 120 * .34, w.x, w.y)
+        onReleased: { if (Date.now() - at > 80) g.vx = 0; { const m = .12 / g.zoom; g.vx = Math.max(-m, Math.min(m, g.vx)) } }
+        onDoubleClicked: e => { if (g.zoom > 1.3) return g.zoomAt(.9, e.x, e.y); const p = g.geo(e.x, e.y); if (p) { g.pin = [+p[0].toFixed(2), +p[1].toFixed(2)]; App.setPref("globe_home", g.pin) } }
     }
+
+    // міста: створюються, лише коли наблизили
+    Loader { anchors.fill: parent; active: g.zoom > 1.7; onActiveChanged: if (!active) tidy.restart(); sourceComponent: Cities { globe: g } }
+    Timer { id: tidy; interval: 1200; onTriggered: gc() }      // назви 700 міст більше не потрібні
 }
