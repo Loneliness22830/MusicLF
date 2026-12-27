@@ -11,29 +11,48 @@ Item {
     property string find: ""
     property var view: []
     property string ask: ""            // яку пісню питаємо, чи видалити
+    property bool askAll: false        // питаємо, чи прибрати вибрані копії
+    property bool picking: false       // режим вибору кількох
+    property var picks: ({})           // вибрані: шлях → true
+    property int last: -1              // останній натиснутий рядок (для Shift)
+    readonly property int picked: Object.keys(picks).length
+    readonly property bool allOn: view.length > 0 && view.every(x => picks[x.p])
+    function pick(i, range) { const o = Object.assign({}, picks), t = view[i], on = !o[t.p]
+        const a = range && last >= 0 ? Math.min(last, i) : i, b = range && last >= 0 ? Math.max(last, i) : i
+        for (let n = a; n <= b && n < view.length; n++) { if (range || on) o[view[n].p] = true; else delete o[view[n].p] }
+        picks = o; last = i; askAll = false }
+    function pickAll() { const o = allOn ? {} : Object.assign({}, picks); if (!allOn) for (const x of view) o[x.p] = true; picks = o; askAll = false }
+    function stopPick() { picking = false; picks = ({}); last = -1; askAll = false }
+    function many(op) { const ps = Object.keys(picks); askAll = false; busyCut = "*"; App.call("pl", {op: op, ps: ps, src: src}, r => { busyCut = ""; if (r.items && r.src === src) { stopPick(); take(r) } }) }
+    property int cuts: 0               // скільки пісень у папці «Для монтажу»
+    property string busyCut: ""        // яка пісня зараз копіюється
+    function cut(t) { if (!t || busyCut || t.k === "cut") return; busyCut = t.p; App.call("pl", {op: isCut(t) ? "uncut" : "cut", p: t.p, src: src}, r => { busyCut = ""; if (r.items && r.src === src) take(r) }) }
+    function isCut(t) { const i = items.find(x => x.p === t.p); return i ? i.m : !!t.m }
     readonly property var dk: App.deck
     readonly property var cur: dk ? dk.track : null
     readonly property string key: src + "|" + flt + "|" + sort
     readonly property var sorts: [{k: "list", t: "Як у списку"}, {k: "title", t: "Назва А–Я"}, {k: "artist", t: "Виконавець А–Я"}, {k: "long", t: "Довші спершу"}, {k: "short", t: "Коротші спершу"}, {k: "rev", t: "Навпаки"}]
     function load() { loaded = false; App.open("pl", {src: src}, r => { if (r.ok && r.src === src) take(r) }) }
-    function take(r) { items = r.items; loaded = true; ask = ""; fill() }
+    function take(r) { items = r.items; cuts = r.cut || 0; loaded = true; ask = ""; askAll = false; const y = list.contentY; fill(); list.forceLayout(); list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height)) }
     function fill() {
         const f = find.toLowerCase(), c = (a, b) => a.localeCompare(b, "uk")
-        let v = items.filter(x => (flt === "all" || (flt === "8d") === x.e8) && (!f || (x.t + " " + x.a + " " + x.s).toLowerCase().includes(f)))
+        let v = items.filter(x => (flt === "all" || (flt === "8d") === x.e8) && (!f || (x.t + " " + x.a + " " + x.s + " " + (x.o || "")).toLowerCase().includes(f)))
         if (sort === "rev") v.reverse(); else if (sort !== "list") v = v.slice().sort({title: (a, b) => c(a.t, b.t), artist: (a, b) => c(a.a || "яяя", b.a || "яяя") || c(a.t, b.t), long: (a, b) => b.d - a.d, short: (a, b) => (a.d || 1e9) - (b.d || 1e9)}[sort])
         view = v
     }
     function play(i) { const t = view[i]; if (cur && t && cur.u === t.u) dk.toggle(); else App.playList(view, i, key) }
-    function sure(t) { return t.k === "queue" && t.n <= 1 ? "Це єдина пісня поста. Видалити?" : t.k === "done" ? "Прибрати з архіву? У каналі пісня лишиться" : "Видалити в кошик на тиждень?" }
-    onSrcChanged: { App.setPref("pl_src", src); if (up) load() }
-    onFltChanged: { App.setPref("pl_flt", flt); fill() }
-    onSortChanged: { App.setPref("pl_sort", sort); fill() }
-    onFindChanged: fill()
+    function sure(t) { return t.k === "cut" ? "Прибрати копію? Сама пісня лишиться" : t.k === "queue" && t.n <= 1 ? "Це єдина пісня поста. Видалити?" : t.k === "done" ? "Прибрати з архіву? У каналі пісня лишиться" : "Видалити в кошик на тиждень?" }
+    onSrcChanged: { stopPick(); list.contentY = 0; App.setPref("pl_src", src); if (up) load() }
+    onFltChanged: { last = -1; App.setPref("pl_flt", flt); fill() }
+    onSortChanged: { last = -1; App.setPref("pl_sort", sort); fill() }
+    onFindChanged: { last = -1; fill() }
     property bool up: false
     Component.onCompleted: { up = true; load(); forceActiveFocus() }
     focus: true
     Keys.onSpacePressed: if (dk && dk.track) dk.toggle(); else play(0)
-    Keys.onPressed: e => { if (!dk || !dk.track) return; const sh = e.modifiers & Qt.ShiftModifier
+    Keys.onPressed: e => { if (picking && e.key === Qt.Key_Escape) { stopPick(); e.accepted = true; return }
+        if ((e.key === Qt.Key_A || e.key === 0x0424) && (e.modifiers & Qt.ControlModifier) && view.length) { picking = true; pickAll(); e.accepted = true; return }
+        if (!dk || !dk.track) return; if ((e.key === Qt.Key_M || e.key === 0x042C) && !e.modifiers) { cut(dk.track); e.accepted = true; return } const sh = e.modifiers & Qt.ShiftModifier
         if (e.key === Qt.Key_Right) { sh ? dk.next(false) : dk.seek(Math.min(.999, (dk.pos + 5) / Math.max(1, dk.len))); e.accepted = true } else if (e.key === Qt.Key_Left) { sh ? dk.prev() : dk.seek(Math.max(0, (dk.pos - 5) / Math.max(1, dk.len))); e.accepted = true } }
 
     component Round: Rectangle { id: rb; property string icon; property bool big: false; property bool on: false; property string tip; property string mark; signal clicked()
@@ -44,7 +63,7 @@ Item {
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
     Head {
-        x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна"
+        x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна, M — копія для монтажу"
         Btn { icon: "refresh"; implicitHeight: 36; tip: "Оновити список"; onClicked: p.load() }
     }
 
@@ -52,7 +71,7 @@ Item {
     Item {
         id: now
         x: 34; y: 108; width: Math.max(270, Math.min(360, parent.width * .28)); height: parent.height - y - 26
-        readonly property real art: Math.max(120, Math.min(width - 48, height - 300))
+        readonly property real art: Math.max(120, Math.min(width - 48, height - 346))
         Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
         RoundImg { anchors { fill: parent; margins: 1 } radius: 0; soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
         Column {
@@ -74,7 +93,10 @@ Item {
                 Round { big: true; icon: p.dk && p.dk.playing ? "pause" : "play"; onClicked: if (p.cur) p.dk.toggle(); else p.play(0) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "next"; tip: "Наступна"; onClicked: if (p.dk) p.dk.next(false) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "repeat"; on: !p.dk || p.dk.repeat > 0; mark: p.dk && p.dk.repeat === 2 ? "1" : ""; tip: ["Без повтору", "Повторювати весь список", "Повторювати одну"][p.dk ? p.dk.repeat : 1]; onClicked: if (p.dk) p.dk.setRepeat((p.dk.repeat + 1) % 3) } }
-            Item { width: 1; height: 12 }
+            Item { width: 1; height: 10 }
+            Btn { anchors.horizontalCenter: parent.horizontalCenter; visible: !!p.cur && p.cur.k !== "cut"; readonly property bool has: !!p.cur && p.items.length >= 0 && p.isCut(p.cur); enabled: !p.busyCut
+                icon: has ? "check" : "scissors"; kind: has ? "solid" : "acc"; text: has ? "Є для монтажу" : "Для монтажу"; tip: has ? "Копія вже в папці. Натисни, щоб прибрати її" : "Скопіювати в папку «Для монтажу» під старою назвою (M)"; onClicked: { p.cut(p.cur); p.forceActiveFocus() } }
+            Item { width: 1; height: 10 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10; Icon { anchors.verticalCenter: parent.verticalCenter; name: App.vol > 0 ? "volume" : "mute"; size: 17; color: Theme.muted } Slide { width: 130; value: App.vol; fill: Theme.muted; onMoved: v => App.vol = v; onDone: v => App.setVol(v) } }
         }
     }
@@ -85,10 +107,17 @@ Item {
         x: now.x + now.width + 14; y: 108; width: parent.width - x - 34; height: now.height
         Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
         Flow { id: bar; x: 14; y: 12; width: parent.width - 28; spacing: 9
-            Seg { value: p.src; items: [{k: "queue", t: "Черга"}, {k: "music", t: "Папка"}, {k: "done", t: "Опубліковані"}, {k: "all", t: "Усе"}]; onPicked: k => p.src = k }
+            Seg { value: p.src; items: [{k: "queue", t: "Черга"}, {k: "music", t: "Папка"}, {k: "done", t: "Опубліковані"}, {k: "all", t: "Усе"}, {k: "cut", t: p.cuts ? "Для монтажу " + p.cuts : "Для монтажу"}]; onPicked: k => p.src = k }
             Seg { value: p.flt; items: [{k: "all", t: "Усі"}, {k: "no8d", t: "Без 8D"}, {k: "8d", t: "8D"}]; onPicked: k => p.flt = k }
             Drop { value: p.sort; items: p.sorts; tip: "Порядок"; onPicked: k => p.sort = k }
-            Field { icon: "search"; hint: "Пісня чи виконавець"; width: 190; onEdited: t => p.find = t; onAccepted: p.forceActiveFocus() } }
+            Field { icon: "search"; hint: "Пісня чи виконавець"; width: 190; onEdited: t => p.find = t; onAccepted: p.forceActiveFocus() }
+            Btn { visible: p.src === "cut"; icon: "files"; text: "Відкрити папку"; onClicked: App.call("pl", {op: "cut_open", src: p.src}) }
+            Btn { visible: !p.picking && p.view.length > 1; icon: "check"; text: "Вибрати кілька"; tip: "Позначити кілька пісень і скопіювати всі разом"; onClicked: { p.picking = true; p.forceActiveFocus() } }
+            Btn { visible: p.picking; text: p.allOn ? "Зняти всі" : "Усі показані"; tip: "Ctrl + A"; onClicked: p.pickAll() }
+            Btn { visible: p.picking && !p.askAll; enabled: p.picked > 0 && !p.busyCut; kind: "acc"; icon: p.src === "cut" ? "trash" : "scissors"; text: (p.src === "cut" ? "Прибрати копії" : "Для монтажу") + (p.picked ? " · " + p.picked : ""); onClicked: p.src === "cut" ? p.askAll = true : p.many("cut_all") }
+            Row { visible: p.askAll; spacing: 8; Txt { height: 32; text: "Прибрати " + p.picked + " " + App.plural(p.picked, "копію", "копії", "копій") + "?"; font.weight: 600 } Btn { text: "Так"; kind: "redfill"; onClicked: p.many("uncut_all") } Btn { text: "Ні"; kind: "ghost"; onClicked: p.askAll = false } }
+            Btn { visible: p.picking; kind: "ghost"; text: "Скасувати"; tip: "Esc"; onClicked: p.stopPick() }
+            Row { visible: p.busyCut === "*"; spacing: 8; Spin { anchors.verticalCenter: parent.verticalCenter } Txt { height: 32; text: "Копіюю…"; color: Theme.muted } } }
         Rectangle { id: hr; y: bar.y + bar.height + 11; width: parent.width; height: 1; color: Theme.line }
         Txt { anchors { right: parent.right; rightMargin: 18 } y: 12; height: 32; visible: box.width > 860; text: p.view.length === p.items.length ? App.num(p.items.length) : p.view.length + " із " + p.items.length; color: Theme.muted; font.pixelSize: 13 }
         ListView {
@@ -99,30 +128,35 @@ Item {
                 required property var modelData; required property int index
                 readonly property bool on: !!p.cur && p.cur.u === modelData.u
                 readonly property bool asked: p.ask === modelData.p
-                width: list.width - 10; height: 54; radius: 0; color: on ? Theme.a(Theme.accent, .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                readonly property bool sel: p.picking && !!p.picks[modelData.p]
+                width: list.width - 10; height: 54; radius: 0; color: sel ? Theme.a(Theme.accent, Theme.dark ? .13 : .28) : on ? Theme.a(Theme.accent, .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
                 HoverHandler { id: rh }
-                TapHandler { enabled: !r.asked; onTapped: { p.play(r.index); p.forceActiveFocus() } }
-                Txt { visible: !r.on && !rh.hovered; width: 44; height: parent.height; horizontalAlignment: Text.AlignHCenter; text: r.index + 1; font.pixelSize: 12; color: Theme.muted }
-                Icon { visible: !r.on && rh.hovered; x: 14; anchors.verticalCenter: parent.verticalCenter; name: "play"; size: 17 }
-                Row { visible: r.on; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: 0; color: Theme.link; anchors.verticalCenter: parent.verticalCenter; height: 5
+                TapHandler { enabled: !r.asked; onTapped: pt => { if (p.picking && pt.position.x > 44 && pt.position.x < 88) p.play(r.index); else if (p.picking) p.pick(r.index, !!(point.modifiers & Qt.ShiftModifier)); else p.play(r.index); p.forceActiveFocus() } }
+                Rectangle { visible: p.picking; x: 13; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; color: r.sel ? Theme.accent : Theme.box; border.color: Theme.text; Icon { anchors.centerIn: parent; visible: r.sel; name: "check"; size: 14; color: Theme.on } }
+                Txt { visible: !p.picking && !r.on && !rh.hovered; width: 44; height: parent.height; horizontalAlignment: Text.AlignHCenter; text: r.index + 1; font.pixelSize: 12; color: Theme.muted }
+                Icon { visible: !p.picking && !r.on && rh.hovered; x: 14; anchors.verticalCenter: parent.verticalCenter; name: "play"; size: 17 }
+                Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: 0; color: Theme.link; anchors.verticalCenter: parent.verticalCenter; height: 5
                     SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing; loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
-                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: 0; source: r.modelData.c } }
+                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: 0; source: r.modelData.c }
+                    Rectangle { visible: p.picking && rh.hovered; anchors.fill: parent; color: "#99000000"; Icon { anchors.centerIn: parent; name: r.on && !!p.dk && p.dk.playing ? "pause" : "play"; size: 18; color: "white" } } }
                 Column { x: 98; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 98 - rt.width - 14
                     Row { spacing: 7; Txt { text: r.modelData.t; font.weight: 600; width: Math.min(implicitWidth, r.width - 150 - rt.width); color: r.on ? Theme.link : Theme.text } Tag { visible: r.modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } }
-                    Txt { width: parent.width; text: r.modelData.a; color: Theme.muted; font.pixelSize: 13; visible: !!text } }
+                    Txt { width: parent.width; text: r.modelData.o ? "було: " + r.modelData.o : r.modelData.a; color: Theme.muted; font.pixelSize: 13; visible: !!text } }
                 Row { id: rt; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } spacing: 12
                     Txt { visible: !r.asked && box.width > 640; anchors.verticalCenter: parent.verticalCenter; text: r.modelData.s; font.pixelSize: 12; color: Theme.muted }
                     Txt { visible: !r.asked; anchors.verticalCenter: parent.verticalCenter; width: 38; horizontalAlignment: Text.AlignRight; text: r.modelData.d ? App.dur(r.modelData.d) : ""; font.pixelSize: 13; color: Theme.muted }
                     Txt { visible: r.asked; anchors.verticalCenter: parent.verticalCenter; text: r.asked ? p.sure(r.modelData) : ""; font.pixelSize: 13; font.weight: 500 }
-                    Btn { visible: r.asked; text: "Так"; kind: "redfill"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const m = r.modelData; p.ask = ""; if (p.dk) p.dk.drop(m.u); App.call("pl", {op: "trash", p: m.p, src: p.src}, x => { if (x.items) p.take(x) }) } }
+                    Btn { visible: r.asked; text: "Так"; kind: "redfill"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const m = r.modelData; p.ask = ""; if (p.dk) p.dk.drop(m.u); App.call("pl", {op: m.k === "cut" ? "uncut" : "trash", p: m.p, src: p.src}, x => { if (x.items) p.take(x) }) } }
                     Btn { visible: r.asked; text: "Ні"; kind: "ghost"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: p.ask = "" }
-                    Drop { visible: !r.asked; plain: true; icon: "more"; menuWidth: 240
+                    Tag { visible: p.picking && r.modelData.m && r.modelData.k !== "cut"; text: "Є копія"; anchors.verticalCenter: parent.verticalCenter }
+                    Btn { visible: !r.asked && !p.picking && r.modelData.k !== "cut"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; enabled: !p.busyCut; kind: r.modelData.m ? "acc" : rh.hovered ? "solid" : "ghost"; icon: r.modelData.m ? "check" : "scissors"; tip: r.modelData.m ? "Є в папці «Для монтажу». Натисни, щоб прибрати копію" : "Копія для монтажу: " + (r.modelData.o || r.modelData.t); onClicked: p.cut(r.modelData) }
+                    Drop { visible: !r.asked && !p.picking; plain: true; icon: "more"; menuWidth: 240
                         items: [{k: "next", t: "Грати наступною", icon: "next"}, {k: "copy", t: "Скопіювати назву", icon: "copy"}, {k: "reveal", t: "Показати в папці", icon: "files"}].concat(r.modelData.k === "tg" ? [] : [{k: "del", t: "Видалити", icon: "trash", bad: true}])
                         onPicked: k => { const m = r.modelData; if (k === "next") { if (p.cur) { p.dk.playNext(m); App.toast("Заграє після поточної: " + m.t, "") } else p.play(r.index) } else if (k === "copy") { const t = (m.a ? m.a + " — " : "") + m.t; backend.copy(t); App.toast("Скопійовано: " + t, "") } else if (k === "reveal") App.call("pl", {op: "reveal", p: m.p, src: p.src}); else p.ask = m.p } } }
             }
         }
         Bar { view: list; visible: list.visibleArea.heightRatio < .999 }
-        Txt { visible: p.loaded && !p.view.length; anchors.centerIn: list; color: Theme.muted; text: p.items.length ? "Нічого не знайдено" : ({queue: "У черзі й у Telegram пісень поки немає", music: "У папці music пісень поки немає", done: "Опублікованих постів із піснями ще немає", all: "Пісень поки немає"})[p.src] }
+        Txt { visible: p.loaded && !p.view.length; anchors.centerIn: list; color: Theme.muted; text: p.items.length ? "Нічого не знайдено" : ({queue: "У черзі й у Telegram пісень поки немає", music: "У папці music пісень поки немає", done: "Опублікованих постів із піснями ще немає", all: "Пісень поки немає", cut: "Тут будуть копії пісень для монтажу.\nСлухай пісні в інших списках і тисни на ножиці"})[p.src] }
         Spin { visible: !p.loaded; anchors.centerIn: list }
     }
     Connections { target: p.dk; function onTrackChanged() { const i = p.view.findIndex(x => p.cur && x.u === p.cur.u); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) } }

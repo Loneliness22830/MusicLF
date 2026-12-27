@@ -6,7 +6,7 @@ from pathlib import Path
 
 import frame
 
-SOURCES = {"all": "✦ Усе", "queue": "☰ Черга й Telegram", "music": "♫ Папка music", "done": "↺ Опубліковані"}
+SOURCES = {"all": "✦ Усе", "queue": "☰ Черга й Telegram", "music": "♫ Папка music", "done": "↺ Опубліковані", "cut": "✂ Для монтажу"}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "нд"]
 COVER_LIMIT = 200  # обкладинки готуються для стількох перших пісень (решта — з заставкою)
 
@@ -98,6 +98,11 @@ def tracks(source, now=None):
                 t, a = _meta(song)
                 out.append(_row(song, t, a, f"{tag} · {_when(dt, now)}", _dur(song), kind, len(songs)))
         _mark_twins(out)
+    elif source == "cut":
+        import montage
+
+        for song in montage.songs():
+            out.append(_row(song, song.stem, "", "для монтажу", _dur(song), "cut"))
     elif source == "music":
         import library
 
@@ -186,12 +191,18 @@ def act_reveal(path):
 def state(source):
     import batchstudio as bs
 
-    out = []
+    import montage
+
+    out, chan = [], montage._channel().lower()
     for i, r in enumerate(tracks(source)):
         path = r["path"]
+        cut = r["k"] == "cut"
+        old = path.stem if cut else montage.old_name(path)
         out.append({"p": str(path), "u": bs._reg(path), "c": bs._cover(path) if i < 400 else "", "t": r["t"], "a": r["a"], "s": r["s"],
-                    "d": r["d"], "e8": bool(r["e"]), "k": r["k"], "n": r["n"], "fn": Path(path).name})
-    return {"ok": True, "src": source, "items": out}
+                    "d": r["d"], "e8": bool(r["e"]), "k": r["k"], "n": r["n"], "fn": Path(path).name,
+                    "o": old if old != r["t"] and (not r["a"] or r["a"].lower() == chan) else "",  # стара назва, якщо з тегів її не видно
+                    "m": cut or montage.has(path)})
+    return {"ok": True, "src": source, "items": out, "cut": len(montage.songs())}
 
 
 def handle(data):
@@ -200,9 +211,45 @@ def handle(data):
     op, src = data.get("op"), data.get("src") if data.get("src") in SOURCES else "queue"
     if op == "state":
         return state(src)
+    if op == "cut_open":
+        import library
+        import montage
+
+        return {"ok": True} if library.open_folder(montage.folder(create=True)) else {"ok": False, "msg": "папку відкрити не вдалося"}
+    if op in ("cut_all", "uncut_all"):
+        import montage
+
+        ps = [Path(str(x)).resolve() for x in (data.get("ps") or [])[:1000]]
+        ps = [x for x in ps if BASE.resolve() in x.parents and x.suffix.lower() == ".mp3"]
+        if op == "uncut_all":  # лише копії з папки «Для монтажу»
+            import trash
+            import undo
+
+            home = montage.folder()
+            slots = [trash.put_file(home / x.name) for x in ps if x.parent == home.resolve() and x.is_file()]
+            return dict(state(src), undo=undo.offer(f"Прибрано копій: {len(slots)}.", slots=slots))
+        r = montage.add(ps)
+        return dict(state(src), note=montage.words(r), note_kind="warn" if r["bad"] else "")
     path = Path(str(data.get("p", ""))).resolve()
     if BASE.resolve() not in path.parents or path.suffix.lower() != ".mp3":
         return {"ok": False, "msg": "файл не з папок програми"}
+    if op == "cut":
+        import montage
+
+        r = montage.add([path])
+        if r["bad"]:
+            return {"ok": False, "msg": montage.words(r)}
+        return dict(state(src), note=montage.words(r))
+    if op == "uncut":  # прибрати копію: у Кошик, із «Скасувати»
+        import montage
+        import trash
+        import undo
+
+        c = path if path.parent == montage.folder().resolve() else montage.copy_of(path)
+        if c is None:
+            return {"ok": False, "msg": "копії цієї пісні в папці вже немає"}
+        slot = trash.put_file(montage.folder() / c.name)
+        return dict(state(src), undo=undo.offer(f"Копію «{c.stem}» прибрано.", slots=[slot]))
     if op == "reveal":
         ok, msg = act_reveal(path)
         return {"ok": ok, "msg": msg}

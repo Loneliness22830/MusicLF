@@ -7,29 +7,29 @@ import sys
 from pathlib import Path
 
 # <список>
-RELEASE = "2026-12-26b"
+RELEASE = "2026-12-27a"
 FILES = {
     "account": "820f02a205", "ads": "3944b0d50e", "adstudio": "f19f80779a", "applog": "fdcbf28162",
     "appsettings": "6ce939c7d1", "archive": "6ac31f8ee9", "audiofix": "3ab104f052", "audiopolish": "92faaf2fc7",
     "audioserve": "5615457d6c", "autostart": "cb87cfb816", "backup": "0f2078e180", "batchstudio": "6e15ed15e2",
     "botconfig": "f98ca8c4eb", "captions": "d3185110ce", "chatbot": "8da7468b83", "confirm": "bec43557e6",
-    "coverart": "b0b9014545", "desktop": "4b66fb0c10", "diagnostics": "44382a11b9", "filesview": "bc5b6987ec",
+    "coverart": "b0b9014545", "desktop": "4b66fb0c10", "diagnostics": "d1a7ea0c75", "filesview": "bc5b6987ec",
     "frame": "764c2c4007", "fsutil": "6f6f511161", "future_style": "0e875105aa", "globe_data": "0bb87d0a1a",
     "historystudio": "eda6507afd", "holidays": "0a54326435", "housekeeping": "10b1288cd9", "humanize": "ebbee65b05",
     "imagecards": "678bc1c572", "insights": "16da7ca7e6", "jobs": "06a0436ef7", "lan": "c22385b983",
-    "library": "e811154b04", "media": "63cd94b9a5", "memo": "e06f339ead", "mood": "1540cb5c5c",
-    "moving": "2faeba0607", "names": "ef1475e3db", "newstudio": "0817d51975", "nlcmd": "1937cba699",
-    "onboarding": "fc506fdaf5", "online": "ed611dc6f4", "palette": "62f22f3e6d", "passport": "72d9d669df",
-    "playerstudio": "93cac3a0b3", "polls": "621b9719ce", "poster": "2a5ace7fd9", "power": "9997cfd3a3",
-    "qrmini": "a4d56f8945", "questions": "d74574dac9", "queue_extras": "e8cb365344", "queuestudio": "bd941389f3",
-    "queueutil": "eb34a77e4e", "quickpost": "adddc4ee82", "scheduler": "e62a90f6f7", "secretbox": "a724ba7028",
-    "sender": "a4642b6728", "settingsstudio": "83920be359", "songinfo": "b59e74fcb3", "space_style": "0b30c860f4",
-    "spotify": "acd0377641", "standbystudio": "05b33967c1", "stats": "1c7b811e35", "studio_style": "18ab7e8eec",
-    "tagger": "2bd0fc7a89", "tg_schedule": "f68d76709b", "tg_style": "1c3379ce4a", "tgbot_lite": "489f222eb6",
-    "tglogin": "8a9c7e9f87", "tgrun": "9491ffb386", "tgview": "259e37ba73", "theme": "5676a5ad35",
-    "todaystudio": "14c28011c7", "trash": "b585223a2b", "ui": "798e2bed87", "undo": "ca93f6b6d2",
-    "updater": "f5fa372e2f", "vacation": "9f209d8c77", "videosound": "15869d6ac6", "videotools": "598694e90d",
-    "weekly": "b7cb0092cf", "whatsnew": "88bdf0aa08",
+    "library": "e811154b04", "media": "63cd94b9a5", "memo": "e06f339ead", "montage": "e5ed9c14fd",
+    "mood": "1540cb5c5c", "moving": "2faeba0607", "names": "ef1475e3db", "newstudio": "0817d51975",
+    "nlcmd": "1937cba699", "onboarding": "fc506fdaf5", "online": "ed611dc6f4", "palette": "62f22f3e6d",
+    "passport": "72d9d669df", "playerstudio": "054865d5fa", "polls": "621b9719ce", "poster": "2a5ace7fd9",
+    "power": "9997cfd3a3", "qrmini": "a4d56f8945", "questions": "d74574dac9", "queue_extras": "e8cb365344",
+    "queuestudio": "bd941389f3", "queueutil": "eb34a77e4e", "quickpost": "adddc4ee82", "scheduler": "e62a90f6f7",
+    "secretbox": "a724ba7028", "sender": "a4642b6728", "settingsstudio": "83920be359", "songinfo": "b59e74fcb3",
+    "space_style": "0b30c860f4", "spotify": "acd0377641", "standbystudio": "05b33967c1", "stats": "1c7b811e35",
+    "studio_style": "18ab7e8eec", "tagger": "2bd0fc7a89", "tg_schedule": "f68d76709b", "tg_style": "1c3379ce4a",
+    "tgbot_lite": "489f222eb6", "tglogin": "8a9c7e9f87", "tgrun": "9491ffb386", "tgview": "259e37ba73",
+    "theme": "5676a5ad35", "todaystudio": "14c28011c7", "trash": "b585223a2b", "ui": "798e2bed87",
+    "undo": "ca93f6b6d2", "updater": "f5fa372e2f", "vacation": "9f209d8c77", "videosound": "15869d6ac6",
+    "videotools": "598694e90d", "weekly": "b7cb0092cf", "whatsnew": "1b080f8fa5",
 }
 # </список>
 
