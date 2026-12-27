@@ -16,7 +16,9 @@ ShaderEffect {
     property real uGrow: grow
     property real uOn: g.alive ? 1 : 0
     property real uPx: 1 / Screen.devicePixelRatio
-    property color uAcc: Theme.accent
+    property color uAcc: Theme.nightAccent
+    property color uOff: Theme.look === "brut" ? "#4d4d4a" : Theme.nightTone
+    property real uSoft: Theme.look === "brut" ? 0 : 1
     fragmentShader: "crown.frag.qsb"
     Behavior on uOn { NumberAnimation { duration: Theme.motion ? 500 : 0 } }
     Image { id: img; visible: false; source: c.shown; smooth: false; cache: false }

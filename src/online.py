@@ -220,6 +220,11 @@ def _working():
     return bool(_DO["busy"] and _DO["busy"]())
 
 
+def working():
+    """Чи робиться щось, що не можна обривати (пост виходить, відео стискається). Для перезапуску."""
+    return _working()
+
+
 def _quiet(stage, minutes=30):
     end = time.time() + minutes * 60
     while _working():

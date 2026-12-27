@@ -22,7 +22,7 @@ Item {
             property vector2d uRot: Qt.vector2d(b.g.lon * b.g.rad, b.g.lat * b.g.rad)
             property vector2d uA: b.rad(b.g.pin)
             property vector2d uB: b.rad(b.cities[index])
-            property color uAcc: Theme.accent
+            property color uAcc: Theme.nightAccent
             mesh: GridMesh { resolution: Qt.size(64, 1) }
             vertexShader: "arc.vert.qsb"; fragmentShader: "arc.frag.qsb"
         } }

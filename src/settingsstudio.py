@@ -30,7 +30,7 @@ WD = ["Понеділок", "Вівторок", "Середа", "Четвер", 
 PROFILE_KEYS = ["default_times", "weekend_times", "daily_limit", "min_gap", "batch_per", "paused", "paused_until",
                 "q_enabled", "q_times", "notify", "quiet_from", "quiet_to", "confirm_on", "digest_enabled", "digest_time"]
 # після цих змін перемальовується вся програма (вигляд, меню)
-RERUN_KEYS = set(A.LOOK_KEYS) | {"ui_style", "tg_own_accent", "own_accent", "mode_follow", "ui_scale", "start_page", "hidden_pages",
+RERUN_KEYS = set(A.LOOK_KEYS) | {"ui_style", "tg_own_accent", "own_accent", "look", "mode_follow", "ui_scale", "start_page", "hidden_pages",
                                  "menu_order", "menu_groups", "btn_emoji", "hotkeys", "tours_on", "lite_mode", "auto_lite",
                                  "paused", "sig_text", "view_batch", "view_queue", "view_ads", "view_history",
                                  "view_settings", "view_standby"}
@@ -90,7 +90,7 @@ def _native(sections):
                 cards.append(c)
         out.append(dict(s, cards=cards))
     look = next(s for s in out if s["id"] == "look")
-    look["desc"] = "Тема, колір, масштаб і рух."
+    look["desc"] = "Стиль, тема, колір, масштаб і рух."
     for c in look["cards"]:
         c["title"], c["hint"] = {"Шрифт і форма": ("Масштаб", ""), "Скло й рух": ("Рух", "")}.get(c["title"], (c["title"], c["hint"]))
     next(s for s in out if s["id"] == "ui")["desc"] = "Меню й те, що відкривається першим."
@@ -318,6 +318,7 @@ def _schema():
                  f("ui_style", "seg", "Стиль програми", options=opts(future_style.STYLES)),
                  f("tg_own_accent", "sw", "Свій колір акценту замість кольору стилю", show="ui_style~telegram,space"),
              ]),
+             card("Стиль програми", "Міняє все одразу: кольори, шрифти, картки, меню, фон, планету на «Очікуванні» й значок.", custom="looks"),
              card("Тема і колір", custom="palette", fields=[
                  f("mode", "seg", "Тема", options=opts(theme.MODE_LABELS)),
                  f("mode_follow", "sw", "Як у Windows (світла чи темна — разом із системою)"),
@@ -446,6 +447,13 @@ def extra():
     lf = vt.logo_file()
     out["logo"] = _reg(lf) if lf else ""
     out["photo"] = bool(theme.has_photo())
+    if CTX["native"]:
+        import looks
+        import palette
+
+        dark = palette.shown_mode(S, datetime.now()) == "dark"
+        out["looks"], out["look"] = looks.brief(dark), looks.key(S)
+        out["style_accent"] = looks.tokens(looks.key(S), dark)["accent"]
     out["presets"] = [[n, c["light"], c["dark"]] for n, c in theme.PRESETS.items()]
     out["preset"] = S["preset"] if S["preset"] in theme.PRESETS else theme.CUSTOM
     out["accent"] = theme.effective_accent(S)
@@ -579,7 +587,7 @@ def _allowed():
         for c in sec["cards"]:
             for fl in c["fields"]:
                 keys.add(fl["key"])
-    return keys | {"preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent", "own_accent"}
+    return keys | {"look", "preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent", "own_accent"}
 
 
 def _bg(label, fn):
@@ -728,6 +736,22 @@ def action(name, data):  # noqa: C901 — одна точка входу для 
         items = _COVERS["items"]
         return {"ok": True, "own": bool(cp), "items": [[k, n, sub, "data:image/jpeg;base64," + base64.b64encode(j).decode()]
                                                        for k, n, sub, j in items]}
+    if name == "look":
+        import looks
+
+        k = str(data.get("name"))
+        if k not in looks.LOOKS:
+            return {"ok": False, "msg": "немає такого стилю"}
+        S, new, note = A.load(), {"look": k, "own_accent": False}, None
+        want = looks.LOOKS[k].get("want")
+        if want and S["look"] != k:  # відкриваємо таким, як на картинці
+            import palette
+
+            if palette.shown_mode(S, datetime.now()) != want or S["mode_follow"] or S["auto_mode"]:
+                note = f"Стиль «{looks.LOOKS[k]['name']}» відкрито в {'темній' if want == 'dark' else 'світлій'} темі, як на картинці. Інша — нижче, у «Тема»."
+            new.update(mode=want, mode_follow=False, auto_mode=False)
+        A.put(**new)
+        return {"ok": True, "rerun": True, "note": note}
     if name == "preset":
         import theme
 

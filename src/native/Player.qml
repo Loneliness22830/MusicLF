@@ -56,10 +56,10 @@ Item {
         if (e.key === Qt.Key_Right) { sh ? dk.next(false) : dk.seek(Math.min(.999, (dk.pos + 5) / Math.max(1, dk.len))); e.accepted = true } else if (e.key === Qt.Key_Left) { sh ? dk.prev() : dk.seek(Math.max(0, (dk.pos - 5) / Math.max(1, dk.len))); e.accepted = true } }
 
     component Round: Rectangle { id: rb; property string icon; property bool big: false; property bool on: false; property string tip; property string mark; signal clicked()
-        width: big ? 60 : 40; height: width; radius: 0; color: big ? (rh.hovered ? Qt.lighter(Theme.accent, 1.14) : Theme.accent) : rh.hovered ? Theme.fill : "transparent"
+        width: big ? 60 : 40; height: width; radius: Theme.r(width / 2); color: big ? (rh.hovered ? Qt.lighter(Theme.accent, 1.14) : Theme.accent) : rh.hovered ? Theme.fill : "transparent"
         Icon { anchors.centerIn: parent; name: rb.icon; size: rb.big ? 28 : 20; color: rb.big ? Theme.on : rb.on ? Theme.link : rh.hovered ? Theme.text : Theme.muted }
         Txt { visible: !!rb.mark; x: parent.width - 14; y: 3; text: rb.mark; font.pixelSize: 10; font.weight: 700; color: Theme.link }
-        Rectangle { visible: rb.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 4; height: 4; radius: 0; color: Theme.link }
+        Rectangle { visible: rb.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 4; height: 4; radius: Theme.r(2); color: Theme.link }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
     Head {
@@ -72,15 +72,15 @@ Item {
         id: now
         x: 34; y: 108; width: Math.max(270, Math.min(360, parent.width * .28)); height: parent.height - y - 26
         readonly property real art: Math.max(120, Math.min(width - 48, height - 346))
-        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
-        RoundImg { anchors { fill: parent; margins: 1 } radius: 0; soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
+        Card { anchors.fill: parent; radius: Theme.r(16); }
+        RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
         Column {
             x: 24; y: 24; width: parent.width - 48; spacing: 0
-            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: now.art; height: width; radius: 0; color: Theme.box
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: now.art; height: width; radius: Theme.r(16); color: Theme.box
                 Icon { anchors.centerIn: parent; name: "note"; size: 60; color: Theme.faint; weight: 1.1; visible: !ac.ready }
-                RoundImg { id: ac; anchors.fill: parent; radius: 0; source: p.cur ? p.cur.c : "" } }
+                RoundImg { id: ac; anchors.fill: parent; radius: Theme.r(16); source: p.cur ? p.cur.c : "" } }
             Item { width: 1; height: 18 }
-            Txt { width: parent.width; text: p.cur ? p.cur.t : "Нічого не грає"; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; horizontalAlignment: Text.AlignHCenter }
+            Txt { width: parent.width; text: p.cur ? p.cur.t : "Нічого не грає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.a || " " : "Обери пісню праворуч"; color: Theme.muted; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.s : " "; color: Theme.link; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter }
             Item { width: 1; height: 14 }
@@ -105,7 +105,7 @@ Item {
     Item {
         id: box
         x: now.x + now.width + 14; y: 108; width: parent.width - x - 34; height: now.height
-        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
+        Card { anchors.fill: parent; radius: Theme.r(16); }
         Flow { id: bar; x: 14; y: 12; width: parent.width - 28; spacing: 9
             Seg { value: p.src; items: [{k: "queue", t: "Черга"}, {k: "music", t: "Папка"}, {k: "done", t: "Опубліковані"}, {k: "all", t: "Усе"}, {k: "cut", t: p.cuts ? "Для монтажу " + p.cuts : "Для монтажу"}]; onPicked: k => p.src = k }
             Seg { value: p.flt; items: [{k: "all", t: "Усі"}, {k: "no8d", t: "Без 8D"}, {k: "8d", t: "8D"}]; onPicked: k => p.flt = k }
@@ -129,15 +129,15 @@ Item {
                 readonly property bool on: !!p.cur && p.cur.u === modelData.u
                 readonly property bool asked: p.ask === modelData.p
                 readonly property bool sel: p.picking && !!p.picks[modelData.p]
-                width: list.width - 10; height: 54; radius: 0; color: sel ? Theme.a(Theme.accent, Theme.dark ? .13 : .28) : on ? Theme.a(Theme.accent, .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                width: list.width - 10; height: 54; radius: Theme.r(11); color: sel ? Theme.a(Theme.accent, Theme.dark ? .13 : .28) : on ? Theme.a(Theme.accent, .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
                 HoverHandler { id: rh }
                 TapHandler { enabled: !r.asked; onTapped: pt => { if (p.picking && pt.position.x > 44 && pt.position.x < 88) p.play(r.index); else if (p.picking) p.pick(r.index, !!(point.modifiers & Qt.ShiftModifier)); else p.play(r.index); p.forceActiveFocus() } }
                 Rectangle { visible: p.picking; x: 13; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; color: r.sel ? Theme.accent : Theme.box; border.color: Theme.text; Icon { anchors.centerIn: parent; visible: r.sel; name: "check"; size: 14; color: Theme.on } }
                 Txt { visible: !p.picking && !r.on && !rh.hovered; width: 44; height: parent.height; horizontalAlignment: Text.AlignHCenter; text: r.index + 1; font.pixelSize: 12; color: Theme.muted }
                 Icon { visible: !p.picking && !r.on && rh.hovered; x: 14; anchors.verticalCenter: parent.verticalCenter; name: "play"; size: 17 }
-                Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: 0; color: Theme.link; anchors.verticalCenter: parent.verticalCenter; height: 5
+                Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: Theme.r(1.5); color: Theme.link; anchors.verticalCenter: parent.verticalCenter; height: 5
                     SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing; loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
-                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: 0; source: r.modelData.c }
+                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: Theme.r(8); source: r.modelData.c }
                     Rectangle { visible: p.picking && rh.hovered; anchors.fill: parent; color: "#99000000"; Icon { anchors.centerIn: parent; name: r.on && !!p.dk && p.dk.playing ? "pause" : "play"; size: 18; color: "white" } } }
                 Column { x: 98; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 98 - rt.width - 14
                     Row { spacing: 7; Txt { text: r.modelData.t; font.weight: 600; width: Math.min(implicitWidth, r.width - 150 - rt.width); color: r.on ? Theme.link : Theme.text } Tag { visible: r.modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } }

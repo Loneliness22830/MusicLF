@@ -12,13 +12,12 @@ Window {
     color: Theme.bg
     onClosing: e => { e.accepted = false; backend.hideWindow() }
 
-    // хрестик у кутку, як на плакаті
-    Item { visible: App.page !== "standby" && !root.locked; anchors { right: parent.right; top: parent.top; margins: 9 } width: 13; height: 13; opacity: .55
-        Rectangle { anchors.centerIn: parent; width: 13; height: 1; color: Theme.text } Rectangle { anchors.centerIn: parent; width: 1; height: 13; color: Theme.text } }
+    Rectangle { anchors.fill: parent; visible: App.page === "standby" && Theme.nav === "float"; color: Theme.night }
+    Backdrop { anchors.fill: parent; visible: App.page !== "standby" && !root.locked }
 
     Loader {
         id: pages
-        anchors { fill: parent; leftMargin: 72 }
+        anchors { fill: parent; leftMargin: Theme.navLeft; topMargin: Theme.navTop }
         active: !root.locked && backend.shown      // вікно сховане в трей — сторінка не тримається в пам'яті
         source: App.ready[App.page] || "Soon.qml"
         opacity: 0
@@ -31,7 +30,9 @@ Window {
         }
     }
 
-    Rail { id: rail; visible: !root.locked; height: parent.height; z: 20 }
+    // меню: смуга, плитки чи панель ліворуч — або рядок угорі
+    Loader { active: !root.locked && Theme.nav !== "top"; height: parent.height; z: 20; sourceComponent: Rail { height: root.height } }
+    Loader { active: !root.locked && Theme.nav === "top"; width: parent.width; z: 20; sourceComponent: TopNav { width: root.width } }
 
     Loader { id: news; anchors.fill: parent; active: !root.locked && !setup.on && !upd.on && backend.shown && App.info.news.length > 0 && !done; property bool done: false; source: "News.qml"; z: 45; focus: active; onLoaded: item.forceActiveFocus() }
     Connections { target: news.item; function onGone() { news.done = true } }
@@ -76,7 +77,7 @@ Window {
         function back() { const id = u.id; run.stop(); u = null; App.freeFiles(); App.call("un", {op: "do", id: id}, () => App.refresh()) }
         z: 59; visible: opacity > 0; opacity: u && !root.locked ? 1 : 0; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - (u ? 26 : 12)
         Behavior on opacity { NumberAnimation { duration: Theme.motion ? 170 : 0 } } Behavior on y { NumberAnimation { duration: Theme.motion ? 200 : 0; easing.type: Easing.OutCubic } }
-        width: ur.width + 26; height: 52; radius: 0; color: Theme.card; border.color: Theme.line2; clip: true
+        width: ur.width + 26; height: 52; radius: Theme.r(14); color: Theme.pop; border.color: Theme.line2; clip: true
         MouseArea { id: um; anchors.fill: parent; hoverEnabled: true }
         Row { id: ur; x: 18; height: parent.height; spacing: 12
             Txt { id: kt; height: parent.height; width: Math.min(implicitWidth, root.width * .55); text: undo.u ? undo.u.text : keep; property string keep; Connections { target: undo; function onUChanged() { if (undo.u) kt.keep = undo.u.text } } font.pixelSize: 14; font.weight: 500 }
@@ -87,13 +88,16 @@ Window {
     }
     Shortcut { sequence: "Ctrl+Z"; enabled: !!undo.u && !(root.activeFocusItem && root.activeFocusItem.cursorPosition !== undefined); onActivated: undo.back() }
 
+    // перезапуск: ця копія ще на екрані, нова завантажується у фоні
+    Busy { anchors.fill: parent; z: 58; job: backend.restarting ? {label: "Перезапускаю програму", step: "Кілька секунд. Нічого закривати не треба"} : null }
+
     Rectangle {
         id: toast
         property string kind
         function say(t, k) { msg.text = t; kind = k || ""; opacity = 1; y = root.height - height - 26 - (undo.u ? 62 : 0); off.interval = kind === "error" ? 6500 : 3800; off.restart() }
         z: 60; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - 12
-        width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 24; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
-        color: kind === "error" ? "#cf1f12" : kind === "warn" ? Theme.warn : Theme.text
+        width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 24; radius: Theme.r(11); border.width: Theme.invert ? 1 : 0; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
+        color: kind === "error" ? Theme.danger : kind === "warn" ? Theme.warn : Theme.text
         opacity: 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 180 } }
         Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -108,10 +112,10 @@ Window {
         readonly property var own: root.tipOwner && root.tipOwner.target
         readonly property point at: own ? own.mapToItem(null, own.width / 2, own.height) : Qt.point(0, 0)
         visible: !!own && !!root.tipOwner.text; z: 70
-        width: Math.min(tipText.implicitWidth, 330) + 24; height: tipText.height + 15; radius: 0
+        width: Math.min(tipText.implicitWidth, 330) + 24; height: tipText.height + 15; radius: Theme.r(9)
         x: Math.max(8, Math.min(root.width - width - 8, at.x - width / 2))
         y: at.y + height + 14 > root.height ? at.y - (own ? own.height : 0) - height - 8 : at.y + 8
-        color: "#0a0a0a"; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
+        color: Theme.mix(Theme.night, Theme.paper, .05); border.color: Theme.nightEdge
         Txt { id: tipText; x: 12; y: 7; width: Math.min(implicitWidth, 330); text: root.tipOwner ? root.tipOwner.text : ""; font.pixelSize: 13; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.paper }
     }
 

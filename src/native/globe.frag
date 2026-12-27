@@ -5,7 +5,7 @@ layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 O;
 layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix; float qt_Opacity;
-  float uR, uT, uDay, uFlat, uReady; vec2 uRes, uC, uRot;
+  float uR, uT, uDay, uFlat, uReady, uMode, uGrade; vec2 uRes, uC, uRot; vec4 uBg, uGa, uGb;
 };
 layout(binding = 1) uniform sampler2D tMap; // R — вогні, G — береги (відстань), B — рельєф
 const float PI = 3.14159265;
@@ -88,6 +88,11 @@ void main() {
     col += vec3(.18, .46, .64) * lFront * .0 * rim * smoothstep(.72, 1., r);
     vec2 dc = floor(fc / 21.); vec2 dof = vec2(h2(dc + 1.7), h2(dc + 4.1)) * 17. + 2.; float dd = length(fc - dc * 21. - dof); col += vec3(.75, .9, 1.) * smoothstep(1.3, .2, dd) * step(.90, h2(dc + 8.8)) * .42 * smoothstep(1.25, .9, r) * smoothstep(.15, .7, r);
   }
+  if (uMode > .5) { // решта стилів: кольорова планета, підфарбована під стиль
+    float l = dot(max(col, 0.), vec3(.26, .52, .30)), body = uFlat > .5 ? step(abs(p.x), 1.30) * step(abs(p.y), .65) : smoothstep(1.052, 1.04, r);
+    vec3 ramp = mix(uGa.rgb, uGb.rgb, smoothstep(0., 1., pow(l, .72) * 1.12)); col = mix(col, ramp, uGrade * max(body, .75));
+    if (uMode > 1.5) { float ln = .5 + .5 * sin(fc.y * 2.1); col *= 1. - .16 * ln * body; col += uGb.rgb * pow(clamp(r, 0., 1.), 7.) * .22 * body; } // голограма: рядки й світний край
+    vec3 sky = uBg.rgb + max(col - vec3(.008, .011, .020), 0.) * (1. - body); O = vec4(mix(sky, col, body), 1.) * qt_Opacity; return; }
   // бруталізм: чорно-біла друкарська планета — яскравість стає розміром крапок растру, вогні міст лишаються світлими
   float lum = dot(max(col, 0.), vec3(.30, .52, .30)); float body = uFlat > .5 ? step(abs(p.x), 1.30) * step(abs(p.y), .65) : smoothstep(1.052, 1.04, r);
   float gr = 4.0 * max(1., uR / 330.); vec2 hp = mat2(.7071, -.7071, .7071, .7071) * fc / gr, hc = fract(hp) - .5;

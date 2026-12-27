@@ -16,6 +16,6 @@ Item {
         ShapePath { strokeColor: g.ink; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathSvg { path: g.path } } }
     HoverHandler { id: hov }
     Rectangle { visible: g.at >= 0; x: g.at >= 0 ? g.xy[g.at][0] : 0; width: 1; height: parent.height; color: Theme.line2 }
-    Rectangle { visible: g.at >= 0; x: g.at >= 0 ? g.xy[g.at][0] - 4 : 0; y: g.at >= 0 ? g.xy[g.at][1] - 4 : 0; width: 9; height: 9; radius: 0; color: g.ink; border.color: Theme.card; border.width: 2 }
-    Rectangle { visible: g.at >= 0; x: Math.max(0, Math.min(g.width - width, (g.at >= 0 ? g.xy[g.at][0] : 0) - width / 2)); y: -20; width: tt.implicitWidth + 16; height: 24; radius: 0; color: Theme.card; border.color: Theme.line2; z: 3; Txt { id: tt; anchors.centerIn: parent; text: g.at >= 0 ? g.tips[g.at] || String(g.pts[g.at]) : ""; font.pixelSize: 12; elide: Text.ElideNone } }
+    Rectangle { visible: g.at >= 0; x: g.at >= 0 ? g.xy[g.at][0] - 4 : 0; y: g.at >= 0 ? g.xy[g.at][1] - 4 : 0; width: 9; height: 9; radius: Theme.r(5); color: g.ink; border.color: Theme.card; border.width: 2 }
+    Rectangle { visible: g.at >= 0; x: Math.max(0, Math.min(g.width - width, (g.at >= 0 ? g.xy[g.at][0] : 0) - width / 2)); y: -20; width: tt.implicitWidth + 16; height: 24; radius: Theme.r(7); color: Theme.pop; border.color: Theme.line2; z: 3; Txt { id: tt; anchors.centerIn: parent; text: g.at >= 0 ? g.tips[g.at] || String(g.pts[g.at]) : ""; font.pixelSize: 12; elide: Text.ElideNone } }
 }

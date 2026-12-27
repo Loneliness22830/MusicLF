@@ -119,6 +119,15 @@ def _first_run(br):
     br.relook()
 
 
+def _warm():
+    """Перезапуск: завантажити все важке наперед, щоб вікно зникло лише на мить."""
+    for m in ("bridge", "desktop", "scheduler", "chatbot", "tg_schedule", "queuestudio", "todaystudio", "settingsstudio", "online"):
+        try:
+            __import__(m)
+        except Exception as e:
+            print(f"перезапуск: {m} — {type(e).__name__}: {e}", flush=True)
+
+
 def _scale():
     """«Масштаб інтерфейсу» з налаштувань — для всього вікна. Читаємо до створення вікна."""
     try:
@@ -246,11 +255,11 @@ def _check():
         engine, br = QQmlApplicationEngine(), B.Bridge()
         engine.rootContext().setContextProperty("backend", br)
         engine.addImportPath(str(HERE))
-        for f in ("Main", "Rail", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
+        for f in ("Main", "Rail", "TopNav", "SysBox", "Logo", "Backdrop", "Card", "LookCard", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())
-        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
+        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "looks", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
             try:
                 __import__(m)
             except Exception as e:
@@ -277,7 +286,7 @@ def main():
         service.run()
     os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false;qt.text.font.db=false")
     from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
-    from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QPixmap, QSurfaceFormat
+    from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QSurfaceFormat
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickWindow
@@ -308,10 +317,16 @@ def main():
         s.connectToServer(name)
         return s if s.waitForConnected(400) else None
 
+    if "--again" in sys.argv:
+        _warm()  # усе важке завантажуємо, поки попередня копія ще на екрані
     probe = running()
-    for _ in range(60 if "--again" in sys.argv else 0):  # перезапуск: чекаємо, поки попередня копія закриється
+    if probe is not None and "--again" in sys.argv:
+        probe.write(b"swap")  # готові: попередня може закриватися
+        probe.waitForBytesWritten(400)
+        probe.waitForDisconnected(1000)
+    for _ in range(2400 if "--again" in sys.argv else 0):  # чекаємо, поки вона закриється (якщо виходить пост — дочекається його)
         if probe is None:
-            time.sleep(0.6)
+            time.sleep(0.3)
             break
         probe.abort()
         time.sleep(0.25)
@@ -355,10 +370,7 @@ def main():
     win.setPersistentGraphics(False)
     win.setPersistentSceneGraph(False)  # сховане вікно не тримає пам'ять відеокарти
 
-    pix = QPixmap(str(HERE / "icon.png"))
-    if pix.isNull():
-        pix = QPixmap(str(ROOT / "icon.ico"))
-    icon = QIcon(pix)
+    icon = QIcon(br.picture())
     app.setWindowIcon(icon)
 
     # розмір і місце вікна — як минулого разу (окремо від старої програми)
@@ -382,9 +394,17 @@ def main():
             old = json.loads(br.pref("geom") or "{}")
             br.setPref("geom", json.dumps(dict(old, max=True)))
 
+    def _title():
+        t = br._theme
+        side = QColor(t["side"])
+        if side.alpha() < 255:  # напівпрозоре меню — беремо колір, який справді видно
+            bg, k = QColor(t["bg"]), side.alphaF()
+            side = QColor(*(round(x * k + y * (1 - k)) for x, y in ((side.red(), bg.red()), (side.green(), bg.green()), (side.blue(), bg.blue()))))
+        return side, side.lightnessF() < .5
+
     def show():
         br.set_shown(True)
-        _dark_title(win, QColor("#0a0a0a"), True)
+        _dark_title(win, *_title())
         if json.loads(br.pref("geom") or "{}").get("max") and not win.isVisible():
             win.showMaximized()
         else:
@@ -407,12 +427,13 @@ def main():
     act_next = QAction("…")
     act_next.setEnabled(False)
     act_pause = QAction("Пауза на сьогодні")
-    act_open, act_quit = QAction("Відкрити"), QAction("Вийти (зупинить автопублікацію)")
+    act_open, act_quit, act_again = QAction("Відкрити"), QAction("Вийти (зупинить автопублікацію)"), QAction("Перезапустити")
     menu.addAction(act_next)
     menu.addSeparator()
     menu.addAction(act_open)
     menu.addAction(act_pause)
     menu.addSeparator()
+    menu.addAction(act_again)
     menu.addAction(act_quit)
 
     def fill_menu():
@@ -429,6 +450,7 @@ def main():
     act_open.triggered.connect(show)
     act_pause.triggered.connect(desktop.toggle_pause)
     act_quit.triggered.connect(leave)
+    act_again.triggered.connect(br.restart)
     tray.setContextMenu(menu)
     tray.setToolTip("Music L.F.")
     tray.activated.connect(lambda r: show() if r in (tray.ActivationReason.Trigger, tray.ActivationReason.DoubleClick) else None)
@@ -438,16 +460,75 @@ def main():
     br.hideAsked.connect(lambda: hide() if has_tray else leave())
     br.quitAsked.connect(leave)
 
+    again = {"proc": None, "wait": False, "t": 0.0}
+
     def restart():
-        """Масштаб чи оновлення: відкриваємо себе заново — нова копія чекає, поки ця закриється."""
+        """Перезапуск без закриття: нова копія завантажується у фоні, ця тим часом на екрані й працює далі.
+        Коли нова готова, вона каже «swap» — і лише тоді ця закривається. Не вийшло — ця просто лишається."""
+        if again["proc"] or again["wait"]:
+            return
+        import online
+
+        def ready():  # пост виходить чи відео стискається — не обриваємо
+            told = False
+            while online.working():
+                if not told:
+                    told = True
+                    br.notice.emit("Зараз щось робиться. Перезапущу програму, щойно закінчиться.", "")
+                time.sleep(1)
+            br.restartReady.emit()
+
+        again["wait"] = True
+        threading.Thread(target=ready, name="mlf-restart", daemon=True).start()
+
+    def spawn():
         import subprocess
 
+        again["wait"] = False
+        br.set_restarting(True)
+        br.savePrefs()
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(HERE / "main.py")]
         env = {k: v for k, v in os.environ.items() if k != "QT_SCALE_FACTOR"}
         env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        subprocess.Popen(cmd + ["--again"] + ([] if br.shown else ["--hidden"]), cwd=str(ROOT), env=env, close_fds=True)
-        leave()
+        page = str(json.loads(br.pref("page") or '""') or "")
+        try:
+            again["proc"] = subprocess.Popen(cmd + ["--again"] + (["--page", page] if page else []) + ([] if br.shown else ["--hidden"]), cwd=str(ROOT), env=env, close_fds=True)
+        except OSError as e:
+            return stay(f"Не вдалося перезапустити: {e}. Програма працює далі.")
+        again["t"] = time.monotonic()
+        guard.start(500)
 
+    def stay(why):
+        guard.stop()
+        again["proc"] = None
+        br.set_restarting(False)
+        br.notice.emit(why, "error")
+
+    def check():
+        p = again["proc"]
+        if p and p.poll() is not None:
+            stay("Нова копія програми не запустилась. Ця працює далі.")
+        elif p and time.monotonic() - again["t"] > 90 and not again.get("swap"):
+            p.kill()
+            stay("Перезапуск триває надто довго, тому його скасовано. Програма працює далі.")
+
+    guard = QTimer()
+    guard.timeout.connect(check)
+
+    def swap():
+        """Нова копія готова. Якщо саме зараз виходить пост — спершу хай вийде."""
+        import online
+
+        again["swap"] = True
+
+        def wait():
+            while online.working():
+                time.sleep(0.5)
+            br.quitAsked.emit()
+
+        threading.Thread(target=wait, name="mlf-swap", daemon=True).start()
+
+    br.restartReady.connect(spawn)
     br.restartAsked.connect(restart)
 
     def knock():
@@ -457,6 +538,8 @@ def main():
         con.close()
         if not word:  # нова копія лише перевіряла, чи ця ще працює
             return
+        if word == b"swap":
+            return swap() if again["proc"] else leave()
         if word == b"quit":  # інсталятор оновлює програму
             return leave()
         hide() if word == b"hide" and has_tray else show()
@@ -492,7 +575,17 @@ def main():
 
     beat = QTimer()
     beat.timeout.connect(every)
-    br.themeChanged.connect(lambda: _dark_title(win, QColor("#0a0a0a"), True))
+
+    def new_look():
+        """Стиль чи тему змінено: рядок заголовка й значки — у ті самі кольори."""
+        nonlocal icon
+        _dark_title(win, *_title())
+        icon = QIcon(br.picture())
+        app.setWindowIcon(icon)
+        win.setIcon(icon)
+        tray.setIcon(icon)
+
+    br.themeChanged.connect(new_look)
     beat.start(30000)
 
     def new_version(version):
@@ -515,7 +608,7 @@ def main():
     if want:
         br.openPage.emit(want)
     print(f"вікно за {time.time() - T0:.1f} с", flush=True)
-    app._keep = (engine, br, tray, menu, gate, beat, relay)  # щоб Python не прибрав їх раніше
+    app._keep = (engine, br, tray, menu, gate, beat, relay, guard)  # щоб Python не прибрав їх раніше
     code = app.exec()
     br.savePrefs()
     try:

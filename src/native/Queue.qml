@@ -114,7 +114,7 @@ Item {
     Item {
         id: win
         x: 34; y: 108; width: parent.width - 68; height: parent.height - y - 26
-        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
+        Card { anchors.fill: parent; radius: Theme.r(16); }
 
         // ---- верх: лічильники, фільтр, пошук ----
         Item {
@@ -125,11 +125,12 @@ Item {
                 Repeater {
                     model: !q.s ? [] : [[q.queued.length, "у черзі", Theme.text], [q.timed.length, "з часом", Theme.text], [q.queued.length - q.timed.length, "без часу", Theme.warnInk],
                         [q.queued.filter(x => x.err).length, "з помилкою", Theme.badInk], [q.queued.filter(x => x.late).length, "прострочено", Theme.badInk], [q.s.items.length - q.queued.length, "у Telegram", Theme.tg]].filter((x, i) => x[0] || i < 1 || i === 5)
-                    Row { required property var modelData; spacing: 6; anchors.verticalCenter: parent.verticalCenter
-                        Txt { id: a; text: modelData[0]; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; font.pixelSize: 22; color: modelData[2] } Txt { anchors.baseline: a.baseline; text: modelData[1]; font.pixelSize: 13; color: Theme.muted } }
+                    Row { required property var modelData; spacing: 6; anchors.verticalCenter: parent.verticalCenter; opacity: x + width + 28 < tools.x ? 1 : 0      // не вміщається — не показуємо
+                        Txt { id: a; text: modelData[0]; font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(22, 16); color: modelData[2] } Txt { anchors.baseline: a.baseline; text: modelData[1]; font.pixelSize: 13; color: Theme.muted } }
                 }
             }
             Row {
+                id: tools
                 anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } spacing: 10
                 Btn { id: all; property bool sure: false; visible: !!q.s && q.s.tg_ok && q.timed.length > 0 && win.width > 1080; icon: "send"; kind: sure ? "acc" : "solid"; text: sure ? "Передати " + q.timed.length + "? Натисни ще раз" : "Усі в Telegram"
                       tip: "Усі пости з часом — відкладеними в Telegram: вийдуть, навіть коли ПК вимкнений"; onClicked: { if (sure) { sure = false; q.act("pushall") } else { sure = true; calm.restart() } } Timer { id: calm; interval: 4500; onTriggered: all.sure = false } }
@@ -161,18 +162,18 @@ Item {
                 readonly property bool on: q.picking ? marked : !!p && p.id === q.sel
                 width: list.width; height: p ? 68 : 38
                 Row { visible: !row.p; x: 10; height: 38; spacing: 10
-                    Txt { height: parent.height; topPadding: 8; text: (row.modelData.day || "").toUpperCase(); font.pixelSize: 12; font.family: Theme.label; font.letterSpacing: .4; color: text.startsWith("СЬОГОДНІ") ? Theme.link : Theme.muted }
+                    Txt { height: parent.height; topPadding: 8; text: (row.modelData.day || "").toUpperCase(); font.pixelSize: 12; font.family: Theme.label; font.weight: Theme.lw; font.letterSpacing: Theme.ls; color: text.startsWith("СЬОГОДНІ") ? Theme.link : Theme.muted }
                     Rectangle { y: 22; height: 1; width: Math.max(0, row.width - x - 22); color: Theme.line } }
                 Rectangle {
-                    visible: !!row.p; x: 2; width: parent.width - 14; height: 66; radius: 0; opacity: q.picking && !row.can ? .4 : 1
-                    color: row.on ? Theme.mix(Theme.card, Theme.accent, Theme.dark ? .16 : .42) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
-                    Rectangle { visible: row.on; width: 3; height: 42; radius: 0; anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
-                    Rectangle { x: 10; y: 7; width: 52; height: 52; radius: 0; color: Theme.box
+                    visible: !!row.p; x: 2; width: parent.width - 14; height: 66; radius: Theme.r(11); opacity: q.picking && !row.can ? .4 : 1
+                    color: row.on ? Theme.mix(Theme.card, Theme.accent, Theme.selK) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                    Rectangle { visible: row.on; width: 3; height: 42; radius: Theme.r(2); anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
+                    Rectangle { x: 10; y: 7; width: 52; height: 52; radius: Theme.r(9); color: Theme.box
                         Icon { anchors.centerIn: parent; visible: !th.ready; name: row.p && !row.p.songs.length ? "film" : "note"; size: 22; color: Theme.faint }
-                        RoundImg { id: th; anchors.fill: parent; radius: 0; source: !row.p ? "" : row.p.probe && row.p.probe.th || (row.p.songs[0] || {}).c || "" }
-                        Rectangle { visible: row.can && !q.picking && rm.containsMouse; x: -5; y: -4; width: 22; height: 22; radius: 0; color: rm.corner ? Theme.accent : Theme.card; border.width: 1.5; border.color: rm.corner ? Theme.accent : Theme.muted; Icon { anchors.centerIn: parent; name: "check"; size: 12; weight: 2.6; color: rm.corner ? Theme.on : Theme.muted } }
-                        Rectangle { visible: row.can && q.picking; anchors.fill: parent; radius: 0; color: Qt.rgba(6/255, 10/255, 20/255, row.marked ? .3 : .5)
-                            Rectangle { anchors.centerIn: parent; width: 26; height: 26; radius: 0; color: row.marked ? Theme.accent : Qt.rgba(0, 0, 0, .35); border.width: 2; border.color: row.marked ? Theme.accent : "#ffffff"; Icon { visible: row.marked; anchors.centerIn: parent; name: "check"; size: 15; weight: 2.6; color: Theme.on } } } }
+                        RoundImg { id: th; anchors.fill: parent; radius: Theme.r(9); source: !row.p ? "" : row.p.probe && row.p.probe.th || (row.p.songs[0] || {}).c || "" }
+                        Rectangle { visible: row.can && !q.picking && rm.containsMouse; x: -5; y: -4; width: 22; height: 22; radius: Theme.r(11); color: rm.corner ? Theme.accent : Theme.card; border.width: 1.5; border.color: rm.corner ? Theme.accent : Theme.muted; Icon { anchors.centerIn: parent; name: "check"; size: 12; weight: 2.6; color: rm.corner ? Theme.on : Theme.muted } }
+                        Rectangle { visible: row.can && q.picking; anchors.fill: parent; radius: Theme.r(9); color: Qt.rgba(6/255, 10/255, 20/255, row.marked ? .3 : .5)
+                            Rectangle { anchors.centerIn: parent; width: 26; height: 26; radius: Theme.r(13); color: row.marked ? Theme.accent : Qt.rgba(0, 0, 0, .35); border.width: 2; border.color: row.marked ? Theme.accent : "#ffffff"; Icon { visible: row.marked; anchors.centerIn: parent; name: "check"; size: 15; weight: 2.6; color: Theme.on } } } }
                     Column { x: 74; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 74 - rt.width - 20; spacing: 2
                         Txt { width: parent.width; text: !row.p ? "" : (row.p.kind === "tg" ? "" : "№" + row.p.name + " · ") + q.title(row.p); font.weight: 600; font.pixelSize: 14 }
                         Txt { width: parent.width; text: row.p ? (row.p.caption || "").split("\n")[0] || "без підпису" : ""; font.pixelSize: 13; color: Theme.muted } }
@@ -193,7 +194,7 @@ Item {
 
         Column { visible: !!q.s && !q.s.items.length; anchors.centerIn: parent; spacing: 8
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "queue"; size: 42; color: Theme.ico; weight: 1.2 }
-            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Черга порожня"; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+            Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Черга порожня"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Перетягни сюди відео й пісні або склади пости у «Пакетно»"; color: Theme.muted } }
 
         // ---- вибраний пост ----
@@ -206,9 +207,10 @@ Item {
                 x: 22; y: 18; width: det.width - 44; height: Math.max(vbox.visible ? vbox.y + vbox.height : 0, side.y + side.height)
                 readonly property var p: q.post || {songs: [], caption: "", dt: "", name: "", kind: "queue"}
                 readonly property bool tg: p.kind === "tg"
-                Txt { height: 34; text: body.tg ? "Відкладений пост" : "Пост №" + body.p.name; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; id: ttl }
-                Tag { x: ttl.implicitWidth + 12; y: 8; text: body.tg ? "у Telegram" : body.p.tname || ""; visible: !!text; ink: body.tg ? Theme.tg : body.p.target === "test" ? Theme.warn : Theme.muted }
+                Txt { height: 34; text: body.tg ? "Відкладений пост" : "Пост №" + body.p.name; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; id: ttl }
+                Tag { x: ttl.implicitWidth + 12; y: 8; text: body.tg ? "у Telegram" : body.p.tname || ""; most: acts.x - x - 10; visible: !!text && most > 60; ink: body.tg ? Theme.tg : body.p.target === "test" ? Theme.warn : Theme.muted }
                 Row {
+                    id: acts
                     anchors.right: parent.right; spacing: 7; visible: q.ask === ""
                     Btn { visible: !body.tg; text: "Зараз"; icon: "play"; kind: "acc"; tip: "Опублікувати просто зараз (з підтвердженням)"; onClicked: q.ask = "now" }
                     Btn { visible: !body.tg && !!q.s && q.s.tg_ok && !!body.p.dt; text: "У Telegram"; icon: "send"; tip: "Відкласти в Telegram на цей час — вийде, навіть коли ПК вимкнений"; onClicked: q.act("push", {id: q.sel}) }
@@ -218,23 +220,23 @@ Item {
                     Btn { visible: !body.tg; icon: "trash"; kind: "red"; tip: "У кошик (тиждень можна відновити)"; onClicked: q.ask = "del" }
                 }
                 Rectangle {
-                    visible: q.ask !== ""; anchors.right: parent.right; height: 36; width: ar.width + 20; radius: 0; color: Theme.a(q.ask === "del" ? Theme.bad : Theme.accent, .16)
+                    visible: q.ask !== ""; anchors.right: parent.right; height: 36; width: ar.width + 20; radius: Theme.r(10); color: Theme.a(q.ask === "del" ? Theme.bad : Theme.accent, .16)
                     Row { id: ar; x: 14; height: parent.height; spacing: 8
                         Txt { height: parent.height; text: q.ask === "del" ? "Прибрати пост у кошик?" : "Опублікувати зараз" + (body.p.tname ? " у " + body.p.tname : "") + "?"; font.weight: 500; font.pixelSize: 13 }
                         Btn { text: "Так"; kind: q.ask === "del" ? "redfill" : "acc"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const w = q.ask; q.ask = ""; App.freeFiles(); q.forceActiveFocus(); q.act(w === "del" ? "trash" : "now", {id: q.sel}) } }
                         Btn { text: "Ні"; kind: "ghost"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: q.ask = "" } }
                 }
-                Rectangle { id: errb; visible: !!body.p.err; y: 48; width: parent.width; height: visible ? et.height + 22 : 0; radius: 0; color: Theme.a(Theme.bad, .13)
+                Rectangle { id: errb; visible: !!body.p.err; y: 48; width: parent.width; height: visible ? et.height + 22 : 0; radius: Theme.r(12); color: Theme.a(Theme.bad, .13)
                     Icon { x: 13; y: 11; name: "alert"; size: 18; color: Theme.bad } Txt { id: et; x: 42; y: 11; width: parent.width - 56; text: body.p.err || ""; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 } }
 
                 Rectangle {
                     id: vbox
                     readonly property bool wide: poster.ready && poster.wide
                     readonly property bool below: body.width < 640
-                    visible: !!body.p.vpath; y: 52 + (errb.visible ? errb.height + 10 : 0); radius: 0; color: "#000"
+                    visible: !!body.p.vpath; y: 52 + (errb.visible ? errb.height + 10 : 0); radius: Theme.r(13); color: "#000"
                     width: below ? body.width : wide ? Math.min(460, body.width * .52) : Math.min(290, body.width * .38); height: below ? 300 : wide ? width * 9 / 16 : Math.min(500, width * 16 / 9)
-                    RoundImg { id: poster; anchors.fill: parent; radius: 0; visible: !vid.active; source: body.p.probe && body.p.probe.th || "" }
-                    Rectangle { visible: !vid.active; anchors.centerIn: parent; width: 58; height: 58; radius: 0; color: vh.hovered ? Theme.accent : Qt.rgba(0, 0, 0, .6); Icon { anchors.centerIn: parent; name: "play"; size: 28; color: "#fff" }
+                    RoundImg { id: poster; anchors.fill: parent; radius: Theme.r(13); visible: !vid.active; source: body.p.probe && body.p.probe.th || "" }
+                    Rectangle { visible: !vid.active; anchors.centerIn: parent; width: 58; height: 58; radius: Theme.r(29); color: vh.hovered ? Theme.accent : Qt.rgba(0, 0, 0, .6); Icon { anchors.centerIn: parent; name: "play"; size: 28; color: "#fff" }
                         HoverHandler { id: vh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: { vid.setSource("Video.qml", {url: backend.file(body.p.vpath)}); vid.active = true } } }
                     Loader { id: vid; anchors.fill: parent; active: false; readonly property string own: body.p.vpath || ""; onOwnChanged: { active = false; source = "" } }
                     Connections { target: App; function onCloseVideos() { vid.active = false; vid.source = "" } }
@@ -247,15 +249,15 @@ Item {
                         icon: "note"; title: "Пісні · " + body.p.songs.length
                         Repeater { model: body.p.songs
                             Item { required property var modelData; readonly property bool on: App.songOn && App.song === modelData.u; width: parent.width; height: 50
-                                Rectangle { y: 4; width: 42; height: 42; radius: 0; color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 19; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: 0; source: modelData.c || "" } }
+                                Rectangle { y: 4; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 19; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: Theme.r(8); source: modelData.c || "" } }
                                 Column { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54 - 96; Row { spacing: 7; Txt { text: modelData.t; font.weight: 600; width: Math.min(implicitWidth, side.width - 210) } Tag { visible: modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } } Txt { width: parent.width; text: modelData.a || ""; color: Theme.muted; font.pixelSize: 13 } }
                                 Txt { anchors { right: parent.right; rightMargin: 46 } height: parent.height; text: modelData.d ? App.dur(modelData.d) : ""; color: Theme.muted; font.pixelSize: 13 }
-                                Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 34; height: 34; radius: 0; color: on || ph.hovered ? Theme.accent : Theme.fill; Icon { anchors.centerIn: parent; name: on ? "pause" : "play"; size: 17; color: on || ph.hovered ? Theme.on : Theme.text } HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: App.playSong(modelData.u) } } } }
+                                Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 34; height: 34; radius: Theme.r(17); color: on || ph.hovered ? Theme.accent : Theme.fill; Icon { anchors.centerIn: parent; name: on ? "pause" : "play"; size: 17; color: on || ph.hovered ? Theme.on : Theme.text } HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: App.playSong(modelData.u) } } } }
                         Txt { visible: !body.p.songs.length; text: "Пісень немає"; color: Theme.muted; font.pixelSize: 13 }
                     }
                     Box {
                         icon: "pen"; title: "Підпис"
-                        Rectangle { visible: !body.tg; width: parent.width; height: Math.max(92, Math.min(230, cap.contentHeight + 22)); radius: 0; color: Theme.field; border.width: cap.activeFocus ? 1.5 : 1; border.color: cap.activeFocus ? Theme.accent : Theme.line
+                        Rectangle { visible: !body.tg; width: parent.width; height: Math.max(92, Math.min(230, cap.contentHeight + 22)); radius: Theme.r(10); color: Theme.field; border.width: cap.activeFocus ? 1.5 : 1; border.color: cap.activeFocus ? Theme.accent : Theme.line
                             Flickable { id: cf; anchors { fill: parent; margins: 11 } contentHeight: cap.contentHeight; clip: true; boundsBehavior: Flickable.StopAtBounds
                                 TextEdit { id: cap; width: cf.width; height: Math.max(cf.height, contentHeight); color: Theme.text; font.family: Theme.font; font.pixelSize: 14; wrapMode: TextEdit.Wrap; selectByMouse: true; selectionColor: Theme.accent; selectedTextColor: Theme.on
                                     readonly property string saved: body.p.id + "\u0000" + body.p.caption
@@ -296,12 +298,12 @@ Item {
             x: det.x; y: 55; width: det.width; height: det.height; clip: true; contentHeight: bc.height + 44; boundsBehavior: Flickable.StopAtBounds; visible: q.picking
             Column { visible: !bulk.n; anchors.horizontalCenter: parent.horizontalCenter; y: bulk.height * .36; spacing: 8
                 Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "done"; size: 40; color: Theme.ico; weight: 1.2 }
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Познач пости ліворуч"; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Познач пости ліворуч"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Shift і клік позначає всі підряд"; color: Theme.muted } }
             Column {
                 id: bc
                 visible: bulk.n > 0; x: 22; y: 18; width: bulk.width - 44; spacing: 12
-                Txt { height: 26; text: "Вибрано: " + bulk.n + " " + App.plural(bulk.n, "пост", "пости", "постів"); font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+                Txt { height: 26; text: "Вибрано: " + bulk.n + " " + App.plural(bulk.n, "пост", "пости", "постів"); font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
                 Txt { visible: !!text; text: bulk.timed === bulk.n ? "Усі з часом" : bulk.timed ? "З часом: " + bulk.timed + ", без часу: " + (bulk.n - bulk.timed) : "Усі без часу"; font.pixelSize: 13; color: Theme.muted; bottomPadding: 4 }
                 Box { icon: "clock"; title: "Зсунути час"; visible: bulk.timed > 0
                     Flow { width: parent.width; spacing: 8
@@ -313,7 +315,7 @@ Item {
                 Row { spacing: 8; visible: q.ask === ""
                     Btn { visible: !!q.s && q.s.tg_ok && bulk.timed > 0; icon: "send"; text: "У Telegram: " + bulk.timed; tip: "Відкладеними в Telegram: вийдуть, навіть коли ПК вимкнений"; onClicked: q.ask = "push" }
                     Btn { icon: "trash"; kind: "red"; text: "У кошик"; tip: "Delete"; onClicked: q.ask = "del" } }
-                Rectangle { visible: q.ask !== ""; height: 40; width: br.width + 22; radius: 0; color: Theme.a(q.ask === "del" ? Theme.bad : Theme.accent, .16)
+                Rectangle { visible: q.ask !== ""; height: 40; width: br.width + 22; radius: Theme.r(10); color: Theme.a(q.ask === "del" ? Theme.bad : Theme.accent, .16)
                     Row { id: br; x: 14; height: parent.height; spacing: 8
                         Txt { height: parent.height; text: q.ask === "del" ? "Прибрати в кошик: " + bulk.n + "?" : "Передати в Telegram: " + bulk.timed + "?"; font.weight: 500; font.pixelSize: 13 }
                         Btn { text: "Так"; kind: q.ask === "del" ? "redfill" : "acc"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const w = q.ask; q.ask = ""; App.freeFiles(); q.forceActiveFocus(); q.many(w === "del" ? "trash" : "push") } }
@@ -330,10 +332,10 @@ Item {
 
         // ---- щось робиться ----
         Rectangle {
-            visible: !!q.s && !!q.s.job; anchors.fill: parent; radius: 0; color: Theme.a(Theme.bg, .72); z: 20
+            visible: !!q.s && !!q.s.job; anchors.fill: parent; radius: Theme.r(16); color: Theme.a(Theme.bg, .72); z: 20
             MouseArea { anchors.fill: parent; hoverEnabled: true }
             Item { anchors.centerIn: parent; width: 430; height: 96
-                Card { anchors.fill: parent; from: Theme.fill; to: Theme.card; edge: Theme.line2 }
+                Card { anchors.fill: parent; from: Theme.pop; edge: Theme.line2 }
                 Spin { x: 24; anchors.verticalCenter: parent.verticalCenter }
                 Column { x: 70; anchors.verticalCenter: parent.verticalCenter; width: 340; spacing: 4; Txt { width: parent.width; text: q.s && q.s.job ? q.s.job.label : ""; font.pixelSize: 16; font.weight: 600 } Txt { width: parent.width; text: q.s && q.s.job ? q.s.job.step || "" : ""; color: Theme.muted; font.pixelSize: 13 } } }
         }
@@ -341,11 +343,11 @@ Item {
 
         // ---- файли над вікном ----
         Rectangle {
-            visible: opacity > 0; opacity: drop.containsDrag ? 1 : 0; anchors.fill: parent; radius: 0; color: Theme.a(Theme.mix(Theme.bg, Theme.accent, .16), .95); border.width: 2; border.color: Theme.accent; z: 25
+            visible: opacity > 0; opacity: drop.containsDrag ? 1 : 0; anchors.fill: parent; radius: Theme.r(16); color: Theme.a(Theme.mix(Theme.bg, Theme.accent, .16), .95); border.width: 2; border.color: Theme.accent; z: 25
             Behavior on opacity { NumberAnimation { duration: Theme.motion ? 120 : 0 } }
             Column { anchors.centerIn: parent; spacing: 9
                 Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "plus"; size: 46; color: Theme.link; weight: 1.6 }
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Відпусти, щоб зробити пост"; font.pixelSize: 27; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Відпусти, щоб зробити пост"; font.pixelSize: Theme.px(27, 23); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Відео mp4 і до двох пісень mp3. Кілька відео стануть кількома постами"; color: Theme.text2 } } }
     }
 
@@ -357,11 +359,11 @@ Item {
         visible: !!q.plan; anchors.fill: parent; color: Qt.rgba(0, 0, 0, .5); z: 30
         MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = true; onClicked: q.forceActiveFocus() }
         Item { anchors.centerIn: parent; width: Math.min(600, parent.width - 60); height: dc.height + 50
-            Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
+            Card { anchors.fill: parent; radius: Theme.r(18); from: Theme.pop }
             Column { id: dc; x: 26; y: 24; width: parent.width - 52; spacing: 15
-                Txt { text: dlg.single ? "Новий пост" : "Нових постів: " + dlg.p.posts.length; font.pixelSize: 24; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+                Txt { text: dlg.single ? "Новий пост" : "Нових постів: " + dlg.p.posts.length; font.pixelSize: Theme.px(24, 21); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
                 ListView { id: dl; width: parent.width; height: Math.min(contentHeight, 270); clip: true; spacing: 7; boundsBehavior: Flickable.StopAtBounds; model: dlg.p.posts
-                    delegate: Rectangle { id: dr; required property var modelData; required property int index; width: dl.width; height: fc.height + 22; radius: 0; color: Theme.field
+                    delegate: Rectangle { id: dr; required property var modelData; required property int index; width: dl.width; height: fc.height + 22; radius: Theme.r(11); color: Theme.field
                         Column { id: fc; x: 14; y: 11; width: parent.width - 28; spacing: 6
                             Repeater { model: (dr.modelData.v ? [["film", dr.modelData.v]] : []).concat(dr.modelData.s.map(x => ["note", x]))
                                 Row { required property var modelData; spacing: 10; Icon { anchors.verticalCenter: parent.verticalCenter; name: modelData[0]; size: 16; color: Theme.link } Txt { width: fc.width - 26; text: modelData[1]; font.pixelSize: 13; font.weight: modelData[0] === "film" ? 600 : 500 } } } } } }

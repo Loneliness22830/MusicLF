@@ -52,37 +52,37 @@ Item {
     Item {
         id: win
         visible: !!w.vals; x: 34; y: 108; width: parent.width - 68; height: parent.height - y - 26
-        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
+        Card { anchors.fill: parent; radius: Theme.r(16); }
         Item { id: nav; width: 236; height: parent.height
             Field { x: 12; y: 12; width: parent.width - 24; icon: "search"; hint: "Знайти налаштування"; text: w.find; onEdited: t => w.find = t }
             ListView { id: nl; x: 8; y: 56; width: parent.width - 16; height: parent.height - 64; clip: true; model: w.schema; boundsBehavior: Flickable.StopAtBounds; spacing: 2
-                delegate: Rectangle { id: nr; required property var modelData; readonly property bool on: !w.find && !!w.cur && w.cur.id === modelData.id; width: nl.width; height: 38; radius: 0; color: on ? Theme.mix(Theme.card, Theme.accent, .32) : nh.hovered ? Theme.a(Theme.text, .06) : "transparent"
+                delegate: Rectangle { id: nr; required property var modelData; readonly property bool on: !w.find && !!w.cur && w.cur.id === modelData.id; width: nl.width; height: 38; radius: Theme.r(10); color: on ? Theme.mix(Theme.card, Theme.accent, .32) : nh.hovered ? Theme.a(Theme.text, .06) : "transparent"
                     Icon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: w.icons[nr.modelData.id] || "settings"; size: 18; color: nr.on ? Theme.text : Theme.ico } Txt { x: 42; height: 38; width: parent.width - 62; text: nr.modelData.title; font.weight: nr.on ? 600 : 500; font.pixelSize: 14 }
-                    Rectangle { visible: w.edited(nr.modelData); anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: 0; color: Theme.a(Theme.link, .8) }
+                    Rectangle { visible: w.edited(nr.modelData); anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: Theme.r(3); color: Theme.a(Theme.link, .8) }
                     HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: w.open(nr.modelData.id) } } }
             Rectangle { x: parent.width; width: 1; height: parent.height; color: Theme.line } }
 
         Column { id: bars; x: nav.width + 25; y: 14; width: col.width; spacing: 10      // повідомлення видно завжди, навіть коли сторінку прокручено
             Strip { m: w.again ? {kind: "info", text: w.again} : null; button: "Потім"; action: "Перезапустити"; onSeen: w.again = ""; onActed: backend.restart() }
             Strip { m: !w.job && w.msg ? w.msg : null; onSeen: { w.msg = null; App.call("ss", {op: "seen"}) } }
-            Rectangle { visible: !!w.job; width: parent.width; height: 48; radius: 0; color: Theme.a(Theme.accent, .13); Spin { x: 14; anchors.verticalCenter: parent.verticalCenter; scale: .8 } Txt { x: 52; height: 48; text: w.job ? w.job.label + "…" : ""; font.weight: 500 } }
+            Rectangle { visible: !!w.job; width: parent.width; height: 48; radius: Theme.r(12); color: Theme.a(Theme.accent, .13); Spin { x: 14; anchors.verticalCenter: parent.verticalCenter; scale: .8 } Txt { x: 52; height: 48; text: w.job ? w.job.label + "…" : ""; font.weight: 500 } }
         }
         Flickable { id: fl; x: nav.width + 1; y: bars.height ? bars.height + 20 : 0; width: win.width - x; height: parent.height - y; clip: true; contentHeight: col.height + 40; boundsBehavior: Flickable.StopAtBounds
             Column { id: col; x: 24; y: 18; width: Math.min(820, fl.width - 48); spacing: 14
-                Column { width: parent.width; spacing: 3; Txt { text: w.find ? "Пошук" : w.cur ? w.cur.title : ""; font.pixelSize: 26; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2} Txt { width: parent.width; text: w.find ? (w.hits.length ? "Знайдено: " + w.hits.length : "Нічого не знайдено, спробуй інше слово") : w.cur ? w.cur.desc : ""; color: Theme.muted; font.pixelSize: 13 } }
+                Column { width: parent.width; spacing: 3; Txt { text: w.find ? "Пошук" : w.cur ? w.cur.title : ""; font.pixelSize: Theme.px(26, 22); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws} Txt { width: parent.width; text: w.find ? (w.hits.length ? "Знайдено: " + w.hits.length : "Нічого не знайдено, спробуй інше слово") : w.cur ? w.cur.desc : ""; color: Theme.muted; font.pixelSize: 13 } }
 
                 Repeater { model: w.find ? w.hits : []
-                    Rectangle { required property var modelData; width: col.width; height: 50; radius: 0; color: hh.hovered ? Theme.a(Theme.accent, .2) : Theme.box; Icon { x: 15; anchors.verticalCenter: parent.verticalCenter; name: w.icons[modelData.s]; size: 18; color: Theme.link }
+                    Rectangle { required property var modelData; width: col.width; height: 50; radius: Theme.r(11); color: hh.hovered ? Theme.a(Theme.accent, .2) : Theme.box; Icon { x: 15; anchors.verticalCenter: parent.verticalCenter; name: w.icons[modelData.s]; size: 18; color: Theme.link }
                         Column { x: 46; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; Txt { width: parent.width; text: modelData.t; font.weight: 600; font.pixelSize: 13 } Txt { width: parent.width; text: modelData.st + (modelData.c ? " · " + modelData.c : ""); font.pixelSize: 12; color: Theme.muted } }
                         HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: w.goTo(modelData) } } }
                 Timer { id: jump; property string to; interval: 80; onTriggered: { for (let i = 0; i < cards.count; i++) { const c = cards.itemAt(i); if (c && c.title === to) { fl.contentY = Math.max(0, Math.min(c.y + col.y - 14, fl.contentHeight - fl.height)); c.flash() } } } }
 
                 Repeater { id: cards; model: w.find || !w.cur ? [] : w.cur.cards
                     Rectangle { id: cd; required property var modelData; readonly property string title: App.clean(modelData.title); function flash() { fa.restart() }
-                        width: col.width; height: cc.height + 26; radius: 0; color: "transparent"; border.width: glow > 0 ? 3 : 1; border.color: glow > 0 ? Theme.link : Theme.edge; property real glow: 0
+                        width: col.width; height: cc.height + 26; radius: Theme.r(14); color: "transparent"; border.width: glow > 0 ? 3 : 1; border.color: glow > 0 ? Theme.link : Theme.edge; property real glow: 0
                         SequentialAnimation { id: fa; NumberAnimation { target: cd; property: "glow"; to: 1; duration: 150 } PauseAnimation { duration: 700 } NumberAnimation { target: cd; property: "glow"; to: 0; duration: 500 } }
                         Column { id: cc; x: 18; y: 13; width: parent.width - 36; spacing: 0
-                            Txt { width: parent.width; text: cd.title; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; font.pixelSize: 21 }
+                            Txt { width: parent.width; text: cd.title; font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(21, 15) }
                             Txt { visible: !!cd.modelData.hint; width: parent.width; topPadding: 4; bottomPadding: 4; text: App.clean(cd.modelData.hint); font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 }
                             Repeater { model: cd.modelData.fields; Knob { required property var modelData; f: modelData; host: w } }
                             Loader { width: parent.width; active: !!cd.modelData.custom && !!w.live; visible: active; source: "Extra.qml"; onLoaded: { item.host = w; item.kind = cd.modelData.custom } } } } }

@@ -47,6 +47,7 @@ def _urls(x):
 
 def theme():
     import appsettings as A
+    import looks
     import palette
 
     S = A.load()
@@ -57,26 +58,22 @@ def theme():
         win = windows_mode()
     S = dict(S, mode=palette.shown_mode(S, datetime.now(), win))
     dark = S["mode"] == "dark"
-    out = dict(BRUT[dark], mode=S.get("mode", "dark"), motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"))
+    out = dict(looks.tokens(looks.key(S), dark), motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"), lite=bool(S.get("lite_mode")))
+    if out["font"] == "Segoe UI" and not Path(os.environ.get("WINDIR", "/"), "Fonts", "segoeui.ttf").exists():
+        out.update(font="MLF Source", head="MLF Source", label="MLF Source", tagf="MLF Source")
     if S.get("own_accent"):
-        out["accent"] = palette.effective_accent(S)
-        out["link"] = _mix(out["accent"], "#ffffff" if dark else "#000000", 0.4 if dark else 0.25)
-        out["sel"] = _hex_a(out["accent"], .3 if dark else .35)
+        out["own"] = True
+        old = out["accent"]
+        new = palette.effective_accent(S)
+        out["link"] = _mix(new, "#ffffff" if dark else "#000000", 0.4 if dark else 0.25)
+        for k in ("pick", "meter", "ron"):  # усе, що було кольору стилю, — твоїм кольором
+            if out[k] == old:
+                out[k] = new
+        out.update(accent=new, on=looks.ink_on(new), nacc=new if looks._lum(new) > .16 else _mix(new, "#ffffff", .35))
+        out["pickInk"] = looks.ink_on(out["pick"])
+        if out["ron"] == new:
+            out["ronInk"] = looks.ink_on(new)
     return out
-
-
-# бруталізм: папір і чорнило; темна тема — ті самі форми на чорному
-LIME = "#c8f000"
-BRUT = {
-    False: {"bg": "#eceae4", "card": "#f5f4ef", "box": "#e6e4dd", "fill": "#dddbd3", "field": "#fbfaf6", "line": "#330a0a0a", "line2": "#0a0a0a", "edge": "#0a0a0a",
-            "text": "#0a0a0a", "text2": "#2c2b28", "muted": "#5f5d57", "faint": "#8a8880", "accent": LIME, "link": "#5b3df5", "sel": "#80c8f000", "ico": "#0a0a0a"},
-    True: {"bg": "#0a0a0a", "card": "#111111", "box": "#1a1a1a", "fill": "#262626", "field": "#0a0a0a", "line": "#26f3f2ed", "line2": "#8f8e88", "edge": "#454545",
-           "text": "#f3f2ed", "text2": "#d5d4ce", "muted": "#9a9993", "faint": "#6d6c67", "accent": LIME, "link": LIME, "sel": "#33c8f000", "ico": "#f3f2ed"},
-}
-
-
-def _hex_a(c, k):
-    return f"#{round(k * 255):02x}{c[1:]}"
 
 
 def _mix(a, b, k):
@@ -382,10 +379,13 @@ class Bridge(QObject):
     lookAsked = Signal()
     ran = Signal(object, object)
     restartAsked = Signal()
+    restartReady = Signal()
+    restartingChanged = Signal()
     updateFound = Signal(str)
 
     def __init__(self):
         super().__init__()
+        self._restarting = False
         self._shown, self._theme, self._info, self._looks = True, theme(), info(), 0
         self.ran.connect(lambda done, out: done(out), Qt.ConnectionType.QueuedConnection)
         self._pool = QThreadPool(self)
@@ -427,6 +427,7 @@ class Bridge(QObject):
     def _looked(self, t, i):
         if t != self._theme:
             self._theme = t
+            self._icon = None
             self.themeChanged.emit()
         if i != self._info:
             self._info = i
@@ -476,6 +477,61 @@ class Bridge(QObject):
         d.finished.connect(lambda _: (d.deleteLater(), setattr(self, "_dlg", None)))
         self._dlg = d
         d.open()
+
+    def picture(self):
+        """Значок програми в кольорах стилю (вікно, трей, панель завдань). -> QPixmap 256×256"""
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
+
+        if getattr(self, "_icon", None) is None:
+            t = self._theme
+            pix = QPixmap(str(Path(__file__).parent / "icon.png")) if t["look"] == "brut" and not t.get("own") else QPixmap()
+            if pix.isNull():
+                n = 256
+                pix = QPixmap(n, n)
+                pix.fill(QColor(0, 0, 0, 0))
+                p = QPainter(pix)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                g = QLinearGradient(0, 0, n, n)
+                a = QColor(t["accent"])
+                if t["look"] in ("neon", "orbit", "future"):  # темний значок зі світними стовпчиками
+                    g.setColorAt(0, QColor(t["nhot"]))
+                    g.setColorAt(1, QColor(t["nbg"]))
+                    bar = a
+                else:
+                    g.setColorAt(0, a.lighter(116))
+                    g.setColorAt(1, QColor(t["accent2"]) if t["look"] in ("ocean", "dusk", "glass") else a.darker(108))
+                    bar = QColor(t["on"])
+                p.setBrush(g)
+                p.setPen(QPen(bar, 8) if t["look"] in ("neon", "orbit") else QPen(QColor(0, 0, 0, 0), 0))
+                r = 62 * min(1.2, t["rk"])
+                p.drawRoundedRect(QRectF(10, 10, n - 20, n - 20), r, r)
+                p.setPen(QPen(QColor(0, 0, 0, 0), 0))
+                p.setBrush(bar)
+                for i, h in enumerate((70, 124, 94, 48)):
+                    p.drawRoundedRect(QRectF(58 + i * 38, (n - h) / 2, 26, h), 13 * min(1, t["rk"]), 13 * min(1, t["rk"]))
+                p.end()
+            self._icon = pix
+        return self._icon
+
+    @Property(str, notify=themeChanged)
+    def iconUrl(self):
+        import base64
+
+        from PySide6.QtCore import QBuffer, QByteArray
+
+        raw = QByteArray()
+        buf = QBuffer(raw)
+        buf.open(QBuffer.OpenModeFlag.WriteOnly)
+        self.picture().save(buf, "PNG")
+        return "data:image/png;base64," + base64.b64encode(bytes(raw)).decode()
+
+    def set_restarting(self, on):
+        if on != self._restarting:
+            self._restarting = on
+            self.restartingChanged.emit()
+
+    restarting = Property(bool, lambda self: self._restarting, set_restarting, notify=restartingChanged)
 
     @Slot()
     def restart(self):

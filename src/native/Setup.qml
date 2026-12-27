@@ -23,32 +23,33 @@ Rectangle {
     function next() { if (only) { gone(); return } const i = at + 1; if (i < steps.length) to(steps[i][0]) }
     function leave() { call(only ? "tg_cancel" : "skip", {}, () => gone()) }
     color: Theme.bg; focus: true
+    Backdrop { anchors.fill: parent }
     MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = true }
     Component.onCompleted: App.call("ob", {op: "state"}, r => { s = r; step = only || (r.saved && !r.bot ? "hello" : r.bot ? "channel" : "bot") })
     // чат: чекаємо, поки людина натисне «Старт» у боті
     Timer { interval: 1500; repeat: true; running: w.step === "chat" && !!w.s && !w.s.chat; onTriggered: App.call("ob", {op: "state"}, r => { if (r.times) w.s = r }) }
 
-    component H: Txt { width: parent ? parent.width : 0; font.pixelSize: 28; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2 }
+    component H: Txt { width: parent ? parent.width : 0; font.pixelSize: Theme.px(28, 24); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
     component P: Txt { width: parent ? parent.width : 0; font.pixelSize: 14; color: Theme.text2; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.3 }
     component Lab: Txt { font.pixelSize: 13; font.weight: 600; color: Theme.text2 }
     component Num: Row { property string n; property string t; width: parent ? parent.width : 0; spacing: 12
-        Rectangle { width: 24; height: 24; radius: 0; color: Theme.accent; Txt { anchors.centerIn: parent; color: Theme.on; text: parent.parent.n; font.pixelSize: 12; font.weight: 700; elide: Text.ElideNone } }
+        Rectangle { width: 24; height: 24; radius: Theme.r(12); color: Theme.accent; Txt { anchors.centerIn: parent; color: Theme.on; text: parent.parent.n; font.pixelSize: 12; font.weight: 700; elide: Text.ElideNone } }
         Txt { width: parent.width - 36; topPadding: 2; text: parent.t; font.pixelSize: 14; color: Theme.text2; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.25 } }
-    component Good: Row { property string t; spacing: 10; Rectangle { width: 24; height: 24; radius: 0; color: Theme.accent; Icon { anchors.centerIn: parent; name: "check"; size: 14; weight: 2.4; color: Theme.goodInk } } Txt { height: 24; text: parent.t; font.weight: 600; elide: Text.ElideNone } }
+    component Good: Row { property string t; spacing: 10; Rectangle { width: 24; height: 24; radius: Theme.r(12); color: Theme.accent; Icon { anchors.centerIn: parent; name: "check"; size: 14; weight: 2.4; color: Theme.goodInk } } Txt { height: 24; text: parent.t; font.weight: 600; elide: Text.ElideNone } }
 
     Item {
         id: box
         anchors.centerIn: parent; width: Math.min(920, parent.width - 48); height: Math.min(600, parent.height - 48)
-        Card { anchors.fill: parent; radius: 0; from: Theme.card; to: Theme.card }
+        Card { anchors.fill: parent; radius: Theme.r(20); from: Theme.pop }
 
         // ліворуч: кроки
         Item { id: side; width: 250; height: parent.height
-            Rectangle { x: 28; y: 30; width: 44; height: 44; radius: 0; color: Theme.accent; clip: true; Image { anchors.fill: parent; source: "icon.png"; sourceSize { width: 88; height: 88 } } }
-            Txt { x: 28; y: 88; text: "Music L.F."; font.pixelSize: 22; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2}
+            Rectangle { x: 28; y: 30; width: 44; height: 44; radius: Theme.r(13); color: Theme.accent; clip: true; Image { anchors.fill: parent; source: backend.iconUrl; sourceSize { width: 88; height: 88 } } }
+            Txt { x: 28; y: 88; text: "Music L.F."; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
             Txt { x: 28; y: 114; width: 200; text: w.only ? "Вхід" : "Перше налаштування"; font.pixelSize: 13; color: Theme.muted }
             Column { x: 28; y: 168; spacing: 20; visible: !w.only
                 Repeater { model: w.steps; Row { required property var modelData; required property int index; readonly property bool past: w.at > index; readonly property bool now: w.at === index; spacing: 12
-                    Rectangle { width: 26; height: 26; radius: 0; color: parent.now ? Theme.accent : parent.past ? Theme.a(Theme.goodInk, .16) : Theme.fill; Icon { visible: parent.parent.past; anchors.centerIn: parent; name: "check"; size: 14; weight: 2.4; color: Theme.goodInk } Txt { visible: !parent.parent.past; anchors.centerIn: parent; text: index + 1; font.pixelSize: 12; font.weight: 700; color: parent.parent.now ? Theme.on : Theme.muted; elide: Text.ElideNone } }
+                    Rectangle { width: 26; height: 26; radius: Theme.r(13); color: parent.now ? Theme.accent : parent.past ? Theme.a(Theme.goodInk, .16) : Theme.fill; Icon { visible: parent.parent.past; anchors.centerIn: parent; name: "check"; size: 14; weight: 2.4; color: Theme.goodInk } Txt { visible: !parent.parent.past; anchors.centerIn: parent; text: index + 1; font.pixelSize: 12; font.weight: 700; color: parent.parent.now ? Theme.on : Theme.muted; elide: Text.ElideNone } }
                     Txt { height: 26; text: modelData[1]; font.weight: parent.now ? 600 : 500; color: parent.now ? Theme.text : parent.past ? Theme.text2 : Theme.muted; elide: Text.ElideNone } } } }
             Txt { x: 28; anchors { bottom: parent.bottom; bottomMargin: 26 } width: 200; visible: !w.only; text: "Дані вводяться один раз. Програма запам'ятає їх для цього комп'ютера в зашифрованому вигляді."; font.pixelSize: 12; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.3 }
             Rectangle { x: parent.width; width: 1; height: parent.height; color: Theme.line } }
@@ -70,7 +71,7 @@ Rectangle {
     Component { id: cHello; Column { spacing: 18; readonly property var first: null; readonly property string ok: "Використати їх"; readonly property bool ready: true; readonly property string skip: "Ввести інші"
         function go() { w.call("use", {}, () => { App.toast("Дані на місці, можна працювати", ""); w.gone() }) } function pass() { w.to("bot") }
         H { text: "Дані вже є" } P { text: "На цьому комп'ютері вже налаштовували Music L.F. Можна взяти ті самі дані, вводити нічого не треба." }
-        Rectangle { width: parent.width; height: kc.height + 32; radius: 0; color: Theme.field; Column { id: kc; x: 18; y: 16; spacing: 10
+        Rectangle { width: parent.width; height: kc.height + 32; radius: Theme.r(13); color: Theme.field; Column { id: kc; x: 18; y: 16; spacing: 10
             Repeater { model: w.s && w.s.saved ? [["Бот", w.s.saved.bot ? "@" + w.s.saved.bot : "збережено"], ["Канал", w.s.saved.channel], ["Telegram-акаунт", w.s.saved.tg ? w.s.saved.tg_name || "вхід збережено" : "без входу"], ["Чат із ботом", w.s.saved.chat ? "прив'язано" : "не прив'язано"]] : []; Row { required property var modelData; Txt { width: 160; text: modelData[0]; color: Theme.muted; font.pixelSize: 14 } Txt { text: modelData[1]; font.weight: 600; font.pixelSize: 14; elide: Text.ElideNone } } } } } } }
 
     Component { id: cBot; Column { spacing: 16; readonly property var first: tk.input; readonly property string ok: "Далі"; readonly property bool ready: !!tk.text.trim() || !!w.s.bot; readonly property string skip: ""
@@ -108,7 +109,7 @@ Rectangle {
             Column { width: 260; spacing: 7; Lab { text: "Телефон" } Field { id: ph; width: parent.width; implicitHeight: 40; hint: "+380…"; onAccepted: if (tg.ready) tg.go() } } }
         Column { visible: tg.stage === "code"; width: parent.width; spacing: 14
             P { text: "Код прийшов у Telegram, у чат «Telegram». Впиши його тільки тут, нікому не пересилай." }
-            Column { width: 220; spacing: 7; Lab { text: "Код" } Field { id: cd; width: parent.width; implicitHeight: 46; input.font.pixelSize: 23; input.font.family: Theme.head; hint: "12345"; onAccepted: if (tg.ready) tg.go() } }
+            Column { width: 220; spacing: 7; Lab { text: "Код" } Field { id: cd; width: parent.width; implicitHeight: 46; input.font.pixelSize: Theme.px(23, 20); input.font.family: Theme.head; input.font.weight: Theme.hw; hint: "12345"; onAccepted: if (tg.ready) tg.go() } }
             Btn { kind: "ghost"; text: "Інший номер або новий код"; onClicked: { App.call("ob", {op: "tg_cancel"}); w.err = ""; tg.stage = "keys" } } }
         Column { visible: tg.stage === "password"; width: parent.width; spacing: 14
             P { text: "В акаунті ввімкнено двоетапну перевірку, тож потрібен ще твій пароль Telegram. Програма його не зберігає." }
@@ -122,7 +123,7 @@ Rectangle {
             Num { n: "1"; t: "Відкрий свого бота й натисни «Старт»." }
             Btn { visible: !!w.s.name; icon: "out"; kind: "acc"; text: "Відкрити @" + w.s.name; onClicked: backend.web("https://t.me/" + w.s.name + "?start=" + w.s.code) }
             Num { n: "2"; t: "Якщо кнопка не спрацювала, надішли боту:" }
-            Row { spacing: 8; Rectangle { width: pc.implicitWidth + 28; height: 36; radius: 0; color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + w.s.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; implicitHeight: 36; tip: "Скопіювати"; onClicked: { backend.copy("/start " + w.s.code); App.toast("Скопійовано", "") } } }
+            Row { spacing: 8; Rectangle { width: pc.implicitWidth + 28; height: 36; radius: Theme.r(9); color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + w.s.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; implicitHeight: 36; tip: "Скопіювати"; onClicked: { backend.copy("/start " + w.s.code); App.toast("Скопійовано", "") } } }
             Row { spacing: 10; Spin { scale: .7 } Txt { height: 28; text: "Чекаю на «Старт»…"; color: Theme.muted; font.pixelSize: 13 } } }
         Good { visible: w.s.chat; t: "Бот тебе впізнав" } } }
 

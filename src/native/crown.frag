@@ -5,7 +5,7 @@ layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 O;
 layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix; float qt_Opacity;
-  float uSize, uR, uT, uPart, uHit, uGrow, uOn, uPx; vec4 uAcc;
+  float uSize, uR, uT, uPart, uHit, uGrow, uOn, uPx, uSoft; vec4 uAcc, uOff;
 };
 layout(binding = 1) uniform sampler2D tWave;
 const float N = 180., TAU = 6.2831853;
@@ -27,9 +27,9 @@ void main() {
     float dist = length(vec2(across, along - clamp(along, h0 + w, max(h0 + w, h1 - w)))) - w;
     float body = clamp(.5 - dist / uPx, 0., 1.);
     float lit = clamp((uPart - (i + .5) / N) * N * .8 + .5, 0., 1.) * uOn;
-    vec3 hot = mix(uAcc.rgb, vec3(1.), 0.); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
-    vec3 col = mix(vec3(.30, .30, .29), hot, lit);
-    float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .0 * lit * (1. - body);
+    vec3 hot = mix(uAcc.rgb, vec3(1.), clamp(.12 + .52 * v, 0., 1.) * uSoft); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
+    vec3 col = mix(uOff.rgb, hot, lit);
+    float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .20 * uSoft * lit * (1. - body);
     float mask = smoothstep(uR * 1.03, uR * 1.07, r) * smoothstep(uR * 1.50, uR * 1.42, r);
     O = vec4(col * al + uAcc.rgb * glow * mask, al + glow * mask * .6);
   }

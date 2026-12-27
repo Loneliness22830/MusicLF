@@ -98,7 +98,8 @@ DEFAULTS = {
     "side_transp": 26,  # прозорість бічної панелі, %
     "glass_blur": 22,  # розмиття скла під панелями, px
     "ui_style": "space",
-    "own_accent": False,  # свій колір акценту замість лаймового (вікно на ПК)
+    "look": "brut",  # стиль програми на ПК (looks.py)
+    "own_accent": False,  # свій колір акценту замість кольору стилю (вікно на ПК)
     "tg_own_accent": False,  # у стилі Telegram — свій колір замість фірмового синього  # стиль: telegram — як Telegram Desktop, future — «Майбутнє», classic — як раніше
     "ui_motion": True,  # анімації інтерфейсу: поява, наведення, пульсація статусів
     "lite_mode": False,  # легкий режим для слабких ПК: без скла й анімацій
@@ -478,6 +479,10 @@ def sanitize(raw):
                 s[key] = ([str(t).strip()[:1000] if isinstance(t, str) else "" for t in v] + [""] * 7)[:7]
         elif key == "ui_style":
             s[key] = v if v in ("space", "telegram", "future", "classic") else "space"
+        elif key == "look":
+            import looks
+
+            s[key] = v if v in looks.LOOKS else looks.DEFAULT
         elif key == "logo_pos":
             s[key] = v if v in ("br", "bl", "tr", "tl") else "br"
         elif key == "cover_style":

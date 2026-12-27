@@ -26,7 +26,7 @@ Row {
 
     Rectangle {
         id: db
-        width: 148; height: 34; radius: 0; color: dh.hovered ? Theme.mix(Theme.field, Theme.text, .07) : Theme.field; border.color: d.open ? Theme.link : Theme.edge
+        width: 148; height: 34; radius: Theme.r(9); color: dh.hovered ? Theme.mix(Theme.field, Theme.text, .07) : Theme.field; border.color: d.open ? Theme.link : Theme.edge
         Icon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "calendar"; size: 16; color: Theme.muted }
         Txt { x: 36; height: parent.height; text: d.day ? d.day.slice(8) + "." + d.day.slice(5, 7) + "." + d.day.slice(0, 4) : "обрати день"; color: d.day ? Theme.text : Theme.muted; font.pixelSize: 13 }
         HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
@@ -34,7 +34,7 @@ Row {
 
     }
     Rectangle {
-        visible: !d.onlyDay; width: 104; height: 34; radius: 0; color: Theme.field; border.color: tf.activeFocus ? Theme.link : Theme.edge
+        visible: !d.onlyDay; width: 104; height: 34; radius: Theme.r(9); color: Theme.field; border.color: tf.activeFocus ? Theme.link : Theme.edge
         Icon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "clock"; size: 16; color: Theme.muted }
         TextInput { id: tf; x: 36; width: 60; height: parent.height; verticalAlignment: TextInput.AlignVCenter; text: d.time; color: Theme.text; font.family: Theme.font; font.pixelSize: 13; selectByMouse: true; selectionColor: Theme.accent; selectedTextColor: Theme.on; maximumLength: 5
             onActiveFocusChanged: if (activeFocus) selectAll(); else if (text !== d.time) d.setTime(text)
@@ -49,10 +49,10 @@ Row {
         MouseArea { anchors.fill: parent; hoverEnabled: true; onClicked: d.open = false; onWheel: d.open = false }
         Rectangle {
             id: pop
-            width: 268; height: 292; radius: 0; color: Theme.card; border.color: Theme.line2
+            width: 268; height: 292; radius: Theme.r(13); color: Theme.pop; border.color: Theme.line2
             MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = true }
             Btn { x: 8; y: 8; icon: "left"; kind: "ghost"; onClicked: { if (--d.m0 < 0) { d.m0 = 11; d.y0-- } } }
-            Txt { x: 46; width: parent.width - 92; y: 8; height: 32; horizontalAlignment: Text.AlignHCenter; text: d.months[d.m0] + " " + d.y0; font.family: Theme.head; font.capitalization: Font.AllUppercase; font.wordSpacing: 2; font.pixelSize: 19 }
+            Txt { x: 46; width: parent.width - 92; y: 8; height: 32; horizontalAlignment: Text.AlignHCenter; text: d.months[d.m0] + " " + d.y0; font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(19, 15) }
             Btn { x: parent.width - width - 8; y: 8; icon: "right"; kind: "ghost"; onClicked: { if (++d.m0 > 11) { d.m0 = 0; d.y0++ } } }
             Row { x: 8; y: 44; Repeater { model: ["пн", "вт", "ср", "чт", "пт", "сб", "нд"]; Txt { required property string modelData; width: 36; horizontalAlignment: Text.AlignHCenter; text: modelData; color: Theme.muted; font.pixelSize: 12 } } }
             Grid {
@@ -64,7 +64,7 @@ Row {
                         readonly property date at: new Date(d.y0, d.m0, 1 - (new Date(d.y0, d.m0, 1).getDay() + 6) % 7 + index)
                         readonly property string key: d.iso(at)
                         readonly property bool past: !d.anyDay && key < d.iso(new Date())
-                        width: 36; height: 36; radius: 0
+                        width: 36; height: 36; radius: Theme.r(10)
                         color: key === d.day ? Theme.accent : ch.hovered && !past ? Theme.fill : "transparent"
                         border.width: key === d.iso(new Date()) && key !== d.day ? 1 : 0; border.color: Theme.accent
                         Txt { anchors.centerIn: parent; text: at.getDate(); font.pixelSize: 13; opacity: at.getMonth() !== d.m0 || past ? .35 : 1; color: key === d.day ? Theme.on : Theme.text }

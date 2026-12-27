@@ -53,6 +53,11 @@ Item {
         property real uDay: g.day ? 1 : 0
         property real uFlat: g.flat ? 1 : 0
         property real uReady: 0
+        property real uMode: Theme.look === "neon" ? 2 : Theme.globe
+        property real uGrade: Theme.globeK
+        property color uBg: Theme.night
+        property color uGa: Theme.globeA
+        property color uGb: Theme.globeB
         property vector2d uRes: Qt.vector2d(width, height)
         property vector2d uC: Qt.vector2d(g.cx, height - g.cy)
         property vector2d uRot: Qt.vector2d(g.lon * g.rad, g.lat * g.rad)
@@ -66,7 +71,7 @@ Item {
         anchors.fill: parent; visible: fx.status === ShaderEffect.Error; preferredRendererType: Shape.CurveRenderer
         ShapePath { strokeWidth: -1
             fillGradient: RadialGradient { centerX: g.cx + g.radius * .3; centerY: g.cy - g.radius * .25; focalX: centerX; focalY: centerY; centerRadius: g.radius * 1.3
-                GradientStop { position: 0; color: "#0a0a0a" } GradientStop { position: .62; color: "#1c1c1c" } GradientStop { position: 1; color: "#8f8e88" } }
+                GradientStop { position: 0; color: Theme.night } GradientStop { position: .62; color: Theme.coal } GradientStop { position: 1; color: Theme.ash } }
             PathAngleArc { centerX: g.cx; centerY: g.cy; radiusX: g.radius; radiusY: g.radius; startAngle: 0; sweepAngle: 360 } }
     }
     SequentialAnimation { id: swap; ScriptAction { script: fx.opacity = 0 } NumberAnimation { target: fx; property: "opacity"; to: 1; duration: 320 } }
@@ -102,10 +107,10 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 250 } }
         readonly property real s: g.radius * .15
         readonly property real k: g.still ? 0 : g.t % 3.2 / 3.2
-        Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.accent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
-        Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.accent, .26) }
-        Rectangle { anchors.centerIn: parent; width: parent.s * .62; height: width; radius: width / 2; color: Theme.accent
-            Row { visible: !App.info.logo; anchors.centerIn: parent; spacing: parent.width * .075; Repeater { model: [.2, .42, .3, .15]; Rectangle { required property real modelData; width: parent.parent.width * .08; height: parent.parent.width * modelData; radius: width / 2; color: Theme.on; anchors.verticalCenter: parent.verticalCenter } } }
+        Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.nightAccent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
+        Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.nightAccent, .26) }
+        Rectangle { anchors.centerIn: parent; width: parent.s * .62; height: width; radius: width / 2; color: Theme.nightAccent
+            Row { visible: !App.info.logo; anchors.centerIn: parent; spacing: parent.width * .075; Repeater { model: [.2, .42, .3, .15]; Rectangle { required property real modelData; width: parent.parent.width * .08; height: parent.parent.width * modelData; radius: width / 2; color: Theme.ink(Theme.nightAccent); anchors.verticalCenter: parent.verticalCenter } } }
             RoundImg { visible: !!App.info.logo; anchors.fill: parent; radius: width / 2; source: App.info.logo } }
     }
 
