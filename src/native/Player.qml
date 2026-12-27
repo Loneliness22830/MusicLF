@@ -25,6 +25,12 @@ Item {
     function stopPick() { picking = false; picks = ({}); last = -1; askAll = false }
     function many(op) { const ps = Object.keys(picks); askAll = false; busyCut = "*"; App.call("pl", {op: op, ps: ps, src: src}, r => { busyCut = ""; if (r.items && r.src === src) { stopPick(); take(r) } }) }
     property int cuts: 0               // скільки пісень у папці «Для монтажу»
+    property bool words: App.pref("pl_words", false)      // показувати текст пісні
+    property bool big: false                              // текст на всю вкладку
+    readonly property bool lyr: words && !!cur           // нічого не грає — лишається список, щоб було з чого вибрати
+    readonly property bool split: lyr && width > 1560   // широке вікно: список і текст поруч
+    onLyrChanged: if (!lyr) big = false
+    function toggleWords() { words = !words; big = false; App.setPref("pl_words", words); forceActiveFocus() }
     property string busyCut: ""        // яка пісня зараз копіюється
     function cut(t) { if (!t || busyCut || t.k === "cut") return; busyCut = t.p; App.call("pl", {op: isCut(t) ? "uncut" : "cut", p: t.p, src: src}, r => { busyCut = ""; if (r.items && r.src === src) take(r) }) }
     function isCut(t) { const i = items.find(x => x.p === t.p); return i ? i.m : !!t.m }
@@ -50,7 +56,9 @@ Item {
     Component.onCompleted: { up = true; load(); forceActiveFocus() }
     focus: true
     Keys.onSpacePressed: if (dk && dk.track) dk.toggle(); else play(0)
-    Keys.onPressed: e => { if (picking && e.key === Qt.Key_Escape) { stopPick(); e.accepted = true; return }
+    Keys.onPressed: e => { if (big && e.key === Qt.Key_Escape) { big = false; e.accepted = true; return }
+        if ((e.key === Qt.Key_T || e.key === 0x0415) && !e.modifiers) { toggleWords(); e.accepted = true; return }
+        if (picking && e.key === Qt.Key_Escape) { stopPick(); e.accepted = true; return }
         if ((e.key === Qt.Key_A || e.key === 0x0424) && (e.modifiers & Qt.ControlModifier) && view.length) { picking = true; pickAll(); e.accepted = true; return }
         if (!dk || !dk.track) return; if ((e.key === Qt.Key_M || e.key === 0x042C) && !e.modifiers) { cut(dk.track); e.accepted = true; return } const sh = e.modifiers & Qt.ShiftModifier
         if (e.key === Qt.Key_Right) { sh ? dk.next(false) : dk.seek(Math.min(.999, (dk.pos + 5) / Math.max(1, dk.len))); e.accepted = true } else if (e.key === Qt.Key_Left) { sh ? dk.prev() : dk.seek(Math.max(0, (dk.pos - 5) / Math.max(1, dk.len))); e.accepted = true } }
@@ -63,15 +71,17 @@ Item {
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
     Head {
-        x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна, M — копія для монтажу"
+        visible: !p.big
+        x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна, T — текст, M — копія для монтажу"
         Btn { icon: "refresh"; implicitHeight: 36; tip: "Оновити список"; onClicked: p.load() }
     }
 
     // ---- що грає ----
     Item {
         id: now
+        visible: !p.big
         x: 34; y: 108; width: Math.max(270, Math.min(360, parent.width * .28)); height: parent.height - y - 26
-        readonly property real art: Math.max(120, Math.min(width - 48, height - 346))
+        readonly property real art: Math.max(120, Math.min(width - 48, height - 314 - acts.height))
         Card { anchors.fill: parent; radius: Theme.r(16); }
         RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
         Column {
@@ -94,8 +104,10 @@ Item {
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "next"; tip: "Наступна"; onClicked: if (p.dk) p.dk.next(false) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "repeat"; on: !p.dk || p.dk.repeat > 0; mark: p.dk && p.dk.repeat === 2 ? "1" : ""; tip: ["Без повтору", "Повторювати весь список", "Повторювати одну"][p.dk ? p.dk.repeat : 1]; onClicked: if (p.dk) p.dk.setRepeat((p.dk.repeat + 1) % 3) } }
             Item { width: 1; height: 10 }
-            Btn { anchors.horizontalCenter: parent.horizontalCenter; visible: !!p.cur && p.cur.k !== "cut"; readonly property bool has: !!p.cur && p.items.length >= 0 && p.isCut(p.cur); enabled: !p.busyCut
-                icon: has ? "check" : "scissors"; kind: has ? "solid" : "acc"; text: has ? "Є для монтажу" : "Для монтажу"; tip: has ? "Копія вже в папці. Натисни, щоб прибрати її" : "Скопіювати в папку «Для монтажу» під старою назвою (M)"; onClicked: { p.cut(p.cur); p.forceActiveFocus() } }
+            Flow { id: acts; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; width: Math.min(parent.width, wb.width + 8 + (cb.visible ? cb.width : 0))
+            Btn { id: wb; visible: !!p.cur; icon: "mic"; kind: p.words ? "acc" : "solid"; text: "Текст"; tip: p.words ? "Сховати текст (T)" : "Текст пісні в такт музиці (T)"; onClicked: p.toggleWords() }
+            Btn { id: cb; visible: !!p.cur && p.cur.k !== "cut"; readonly property bool has: !!p.cur && p.items.length >= 0 && p.isCut(p.cur); enabled: !p.busyCut
+                icon: has ? "check" : "scissors"; kind: "solid"; text: has ? "Є для монтажу" : "Для монтажу"; tip: has ? "Копія вже в папці. Натисни, щоб прибрати її" : "Скопіювати в папку «Для монтажу» під старою назвою (M)"; onClicked: { p.cut(p.cur); p.forceActiveFocus() } } }
             Item { width: 1; height: 10 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10; Icon { anchors.verticalCenter: parent.verticalCenter; name: App.vol > 0 ? "volume" : "mute"; size: 17; color: Theme.muted } Slide { width: 130; value: App.vol; fill: Theme.muted; onMoved: v => App.vol = v; onDone: v => App.setVol(v) } }
         }
@@ -104,7 +116,9 @@ Item {
     // ---- список ----
     Item {
         id: box
-        x: now.x + now.width + 14; y: 108; width: parent.width - x - 34; height: now.height
+        visible: !p.lyr || p.split
+        readonly property real room: parent.width - x - 34
+        x: now.x + now.width + 14; y: 108; width: p.split ? Math.round(room * .52) : room; height: now.height
         Card { anchors.fill: parent; radius: Theme.r(16); }
         Flow { id: bar; x: 14; y: 12; width: parent.width - 28; spacing: 9
             Seg { value: p.src; items: [{k: "queue", t: "Черга"}, {k: "music", t: "Папка"}, {k: "done", t: "Опубліковані"}, {k: "all", t: "Усе"}, {k: "cut", t: p.cuts ? "Для монтажу " + p.cuts : "Для монтажу"}]; onPicked: k => p.src = k }
@@ -159,5 +173,9 @@ Item {
         Txt { visible: p.loaded && !p.view.length; anchors.centerIn: list; color: Theme.muted; text: p.items.length ? "Нічого не знайдено" : ({queue: "У черзі й у Telegram пісень поки немає", music: "У папці music пісень поки немає", done: "Опублікованих постів із піснями ще немає", all: "Пісень поки немає", cut: "Тут будуть копії пісень для монтажу.\nСлухай пісні в інших списках і тисни на ножиці"})[p.src] }
         Spin { visible: !p.loaded; anchors.centerIn: list }
     }
+    // ---- текст пісні ----
+    Loader { active: p.lyr; x: p.big ? 34 : p.split ? box.x + box.width + 14 : box.x; y: p.big ? 26 : 108; width: parent.width - x - 34; height: parent.height - y - 26
+        sourceComponent: Lyrics { track: p.cur; dk: p.dk; big: p.big; onGrow: { p.big = !p.big; p.forceActiveFocus() } onHide: p.toggleWords() } }
+
     Connections { target: p.dk; function onTrackChanged() { const i = p.view.findIndex(x => p.cur && x.u === p.cur.u); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) } }
 }

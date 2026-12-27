@@ -247,6 +247,10 @@ def _service(name):
         import playerstudio
 
         return playerstudio.handle
+    if name == "ly":
+        import lyrics
+
+        return lyrics.handle
     if name == "hs":
         import historystudio
         import tg_schedule
