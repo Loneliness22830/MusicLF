@@ -1,8 +1,10 @@
 import QtQuick
+import "settings.js" as Model
 
-// Налаштування: ліворуч розділи й пошук, праворуч картки. Зміни зберігаються одразу
+// Стан запитів залишається на сторінці при переходах між вкладками.
 Item {
     id: w
+    objectName: "nativeSettings"
     property var schema: []
     property var vals: null
     property var defs: ({})
@@ -10,85 +12,300 @@ Item {
     property var job: null
     property var msg: null
     property string sec: App.pref("s_sec", "home")
-    property string find: ""
     property string again               // потрібен перезапуск — чому
     property string doing               // яка дія зараз виконується
     property var got: ({})              // відповіді дій: перевірка, приклад питання…
     property string file                // для чого обираємо файл
-    readonly property var cur: schema.find(s => s.id === sec) || schema[0] || null
-    readonly property var icons: ({home: "grid", channel: "send", sign: "pen", plan: "calendar", publish: "bolt", songs: "note", video: "film", notify: "bell", bot: "bot", content: "star", look: "palette", ui: "menu", storage: "files", system: "shield"})
-    readonly property var hits: { const q = find.trim().toLowerCase().split(/\s+/).filter(a => a), out = []; if (!q.length) return out
-        schema.forEach(s => s.cards.forEach(c => [[c.title, c.hint]].concat(c.fields.map(f => [f.label, f.help])).forEach((r, i) => { const t = (r[0] + " " + (r[1] || "") + " " + c.title).toLowerCase(); if (q.every(a => t.includes(a)) && !out.some(o => o.s === s.id && o.t === App.clean(r[0]))) out.push({s: s.id, st: s.title, t: App.clean(r[0]), c: i ? App.clean(c.title) : "", y: App.clean(c.title)}) }))); return out.slice(0, 40) }
+    readonly property int gutter: width < 1000 ? 20 : 32
+    readonly property int gap: width < 1000 ? 14 : 20
+    readonly property int available: Math.min(1320, width - 2 * gutter)
+    readonly property int margin: Math.round((width - available) / 2)
+    readonly property bool compact: height < 690
+    readonly property var layout: Model.build(schema, App.clean)
+    readonly property var cur: layout.pages[sec] && layout.pages[sec].cards.length ? layout.pages[sec] : layout.pages.home
+    readonly property var group: layout.nav.find(g => g.id === cur.group.id)
+    readonly property var rows: Model.index(layout.nav, App.clean)
+    readonly property var changed: rows.filter(row => row.field ? isChanged(row.field.key) : customChanged(row.card))
+    readonly property string find: search.text.trim()
+    property bool changedOnly: false
+    readonly property bool listing: changedOnly || !!find
+    readonly property var hits: !listing ? [] : find ? Model.search(rows, find) : changed
+    property bool failed: false
+
+    function isChanged(key) {
+        return !!vals && Model.modified(key, vals, defs)
+    }
+    function customChanged(card) {
+        if (card === "looks") return isChanged("look")
+        if (card === "covergal") return isChanged("cover_style")
+        if (card === "palette") return isChanged("own_accent")
+        return false
+    }
+    function cancelSearch() {
+        search.text = ""
+        changedOnly = false
+        w.forceActiveFocus()
+    }
+    function showChanges() {
+        cancelSearch()
+        changedOnly = true
+    }
+    function open(id) {
+        cancelSearch()
+        sec = id
+        App.setPref("s_sec", id)
+        fl.cancelFlick()
+        fl.contentY = 0
+    }
+    function openStatus(status) {
+        // У відповіді _health кілька різних перевірок мають спільний старий розділ.
+        const targets = {
+            "Telegram-акаунт": "tgacc", "Бот і канал": "bot", "PIN": "pin", "Автозапуск": "autostart",
+            "ffmpeg": "ffmpeg", "Сповіщення": "notifytest", "Публікація": "paused", "Підпис під піснями": "sigpreview"
+        }
+        const dest = rows.find(r => !r.field && r.card === targets[status[1]])
+        if (dest) jump(dest)
+        else open(status[3])
+    }
+    function jumpToKey(key) {
+        const row = rows.find(r => r.field && r.field.key === key)
+        if (row) jump(row)
+    }
+    function jump(row) {
+        open(row.page)
+        Qt.callLater(function() {
+            if (w.sec !== row.page || w.listing) return
+            for (let i = 0; i < cards.count; i++) {
+                const panel = cards.itemAt(i)
+                if (panel && panel.entry.id === row.card) {
+                    const target = panel.reveal(row.field ? row.field.key : "")
+                    col.forceLayout()
+                    const y = target.mapToItem(col, 0, 0).y
+                    fl.contentY = Math.max(0, Math.min(y - 16, col.height + 18 - fl.height))
+                    return
+                }
+            }
+        })
+    }
+    function requirement(f) {
+        for (const part of f.show.split("&")) {
+            if (!shown({show: part})) return part.replace(/^!/, "").split(/[~=]/)[0]
+        }
+        return ""
+    }
+    function requirementText(key) {
+        const row = rows.find(r => r.field && r.field.key === key)
+        return (vals[key] ? "вимкни" : "увімкни") + " «" + (row ? row.title : key) + "»."
+    }
     function take(r) {
+        failed = r.ok === false && !vals
         if (r.defaults) defs = r.defaults
         if (r.values) vals = r.values
         if (r.extra) live = r.extra
         if (r.schema) schema = r.schema      // останнім: картки одразу читають значення
         if (r.job !== undefined) { const was = job; job = r.job; msg = r.msg; if (was && !job && msg && msg.kind === "ok") { App.toast(msg.text, ""); msg = null; App.call("ss", {op: "seen"}) } if (job) poll.restart() }
     }
-    function set(key, v) { const o = Object.assign({}, vals); o[key] = v; vals = o; App.call("ss", {op: "set", key: key, value: v, schema: key === "test_channel"}, r => { take(r); if (r.ok === false) load(); else if (key === "ui_scale") again = scaleText; App.refresh() }) }
     readonly property string scaleText: "Новий масштаб застосується після перезапуску програми"
-    function reset(keys) { App.call("ss", {op: "reset", keys: keys}, r => { take(r); if (keys.includes("ui_scale")) again = scaleText }) }
+    property int editVersion: 0
+    property int pendingWrites: 0
+    property bool overlap: false
+
+    // Міст виконує запити у різних потоках. Після кількох одночасних змін беремо
+    // спільний стан з диска, бо остання відповідь може містити старі значення.
+    function write(data, scale) {
+        editVersion++
+        if (pendingWrites) overlap = true
+        pendingWrites++
+        App.call("ss", data, r => {
+            pendingWrites--
+            if (r.ok && scale) again = scaleText
+            if (pendingWrites) return
+            if (overlap || r.ok === false) {
+                overlap = false
+                load()
+            } else take(r)
+            App.refresh()
+        })
+    }
+    function set(key, v) {
+        const o = Object.assign({}, vals)
+        o[key] = v
+        vals = o
+        write({op: "set", key, value: v, schema: key === "test_channel"}, key === "ui_scale")
+    }
+    function reset(keys) {
+        write({op: "reset", keys}, keys.includes("ui_scale"))
+    }
     function run(a, data, done) { if (a !== "cover_previews") doing = a; App.call("ss", Object.assign({op: "act", a: a, schema: a === "test_save"}, data || {}), r => { if (doing === a) doing = ""; take(r); if (r.again) again = "Щоб нова версія запрацювала, програму треба перезапустити"; if (done) try { done(r, w) } catch (x) {} }) }     // картку могли вже закрити
     function keep(name, v) { const o = Object.assign({}, got); o[name] = v; got = o }
-    function load() { App.call("ss", {op: "state"}, take) }
+    function load() {
+        const version = editVersion
+        App.call("ss", {op: "state"}, r => {
+            if (version === editVersion && !pendingWrites) take(r)
+            else if (job) poll.restart()
+        })
+    }
     function pick(what, kind) { file = what; backend.pickFiles(kind) }
-    function open(id) { sec = id; find = ""; fl.contentY = 0; App.setPref("s_sec", id) }
-    function goTo(h) { const y = h.y; open(h.s); jump.to = y; jump.restart() }      // знайдене: відкрити розділ і підсвітити картку
     function shown(f) {
         if (!f.show || !vals || !live) return !f.show
         return f.show.split("&").every(p => { if (p === "@pin") return live.pin; if (p[0] === "!") return !vals[p.slice(1)]; if (p.includes("~")) { const [a, b] = p.split("~"); return b.split(",").includes(String(vals[a])) } if (p.includes("=")) { const [a, b] = p.split("="); return String(vals[a]) === b } return !!vals[p] })
     }
-    function edited(s) { return !!vals && s.cards.some(c => c.fields.some(f => f.key in defs && f.key !== "paused" && JSON.stringify(vals[f.key]) !== JSON.stringify(defs[f.key]))) }
-    Component.onCompleted: App.open("ss", null, take)
-    Timer { id: poll; interval: 900; onTriggered: App.call("ss", {op: "state"}, w.take) }
+    Component.onCompleted: App.open("ss", null, r => { if (!editVersion) take(r) })
+    Timer { id: poll; interval: 900; onTriggered: w.load() }
     Connections { target: backend
         function onFilesPicked(json) { const p = JSON.parse(json), f = w.file; w.file = ""
             if (f === "accent") w.run("accent", {color: p[0]}); else if (f === "cover" || f === "logo") w.run(f, {paths: p}, () => { if (f === "cover") w.keep("covers", null) })
             else if (f === "zip") { w.keep("zip", p); w.run("upd_preview", {paths: p, fresh: false}, r => w.keep("upd", r.ok && !r.same ? r : null)) } else if (f === "json") w.run("import", {paths: p}); else if (f === "backup") w.keep("full", p) } }
 
-    Head { x: 34; y: 26; width: parent.width - 68; title: "Налаштування"; sub: "Зміни зберігаються одразу" }
+    Head {
+        x: w.margin; y: w.compact ? 14 : 24; width: w.available
+        title: "Налаштування"
+        sub: "Зміни зберігаються автоматично"
+        Field {
+            id: search
+            width: Math.min(410, w.available * .41)
+            height: 42
+            icon: "search"
+            hint: "Пошук у налаштуваннях"
+            input.rightPadding: text ? 32 : 56
+            input.Keys.onEscapePressed: w.cancelSearch()
+            input.Keys.onDownPressed: results.step(1)
+            input.Keys.onUpPressed: results.step(-1)
+            onEdited: w.changedOnly = false
+            onAccepted: if (w.listing) results.follow()
+            Txt {
+                anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                visible: !search.text
+                text: "Ctrl+F"
+                font.pixelSize: 12
+                color: Theme.muted
+            }
+            Btn {
+                visible: !!search.text
+                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                icon: "close"; tip: "Очистити пошук"; kind: "ghost"; width: 30
+                onClicked: w.cancelSearch()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: w.visible && !root.locked && !setup.active && !upd.active && !news.active
+        onActivated: { search.input.forceActiveFocus(); search.input.selectAll() }
+    }
+    Keys.onEscapePressed: event => { if (w.listing) w.cancelSearch(); else event.accepted = false }
 
     Item {
         id: win
-        visible: !!w.vals; x: 34; y: 108; width: parent.width - 68; height: parent.height - y - 26
-        Card { anchors.fill: parent; radius: Theme.r(16); }
-        Item { id: nav; width: 236; height: parent.height
-            Field { x: 12; y: 12; width: parent.width - 24; icon: "search"; hint: "Знайти налаштування"; text: w.find; onEdited: t => w.find = t }
-            ListView { id: nl; x: 8; y: 56; width: parent.width - 16; height: parent.height - 64; clip: true; model: w.schema; boundsBehavior: Flickable.StopAtBounds; spacing: 2
-                delegate: Rectangle { id: nr; required property var modelData; readonly property bool on: !w.find && !!w.cur && w.cur.id === modelData.id; width: nl.width; height: 38; radius: Theme.r(10); color: on ? Theme.mix(Theme.card, Theme.accent, .32) : nh.hovered ? Theme.a(Theme.text, .06) : "transparent"
-                    Icon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: w.icons[nr.modelData.id] || "settings"; size: 18; color: nr.on ? Theme.text : Theme.ico } Txt { x: 42; height: 38; width: parent.width - 62; text: nr.modelData.title; font.weight: nr.on ? 600 : 500; font.pixelSize: 14 }
-                    Rectangle { visible: w.edited(nr.modelData); anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: Theme.r(3); color: Theme.a(Theme.link, .8) }
-                    HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: w.open(nr.modelData.id) } } }
-            Rectangle { x: parent.width; width: 1; height: parent.height; color: Theme.line } }
-
-        Column { id: bars; x: nav.width + 25; y: 14; width: col.width; spacing: 10      // повідомлення видно завжди, навіть коли сторінку прокручено
-            Strip { m: w.again ? {kind: "info", text: w.again} : null; button: "Потім"; action: "Перезапустити"; onSeen: w.again = ""; onActed: backend.restart() }
-            Strip { m: !w.job && w.msg ? w.msg : null; onSeen: { w.msg = null; App.call("ss", {op: "seen"}) } }
-            Rectangle { visible: !!w.job; width: parent.width; height: 48; radius: Theme.r(12); color: Theme.a(Theme.accent, .13); Spin { x: 14; anchors.verticalCenter: parent.verticalCenter; scale: .8 } Txt { x: 52; height: 48; text: w.job ? w.job.label + "…" : ""; font.weight: 500 } }
+        visible: !!w.vals && !!w.live
+        x: w.margin
+        y: w.compact ? 88 : 106
+        width: w.available
+        height: parent.height - y - (w.compact ? 14 : 24)
+        SettingsNav {
+            id: menu
+            host: w
+            width: w.width < 1000 ? 230 : 254
+            height: parent.height
         }
-        Flickable { id: fl; x: nav.width + 1; y: bars.height ? bars.height + 20 : 0; width: win.width - x; height: parent.height - y; clip: true; contentHeight: col.height + 40; boundsBehavior: Flickable.StopAtBounds
-            Column { id: col; x: 24; y: 18; width: Math.min(820, fl.width - 48); spacing: 14
-                Column { width: parent.width; spacing: 3; Txt { text: w.find ? "Пошук" : w.cur ? w.cur.title : ""; font.pixelSize: Theme.px(26, 22); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws} Txt { width: parent.width; text: w.find ? (w.hits.length ? "Знайдено: " + w.hits.length : "Нічого не знайдено, спробуй інше слово") : w.cur ? w.cur.desc : ""; color: Theme.muted; font.pixelSize: 13 } }
+        Item {
+            id: pane
+            x: menu.width + w.gap
+            width: parent.width - x
+            height: parent.height
 
-                Repeater { model: w.find ? w.hits : []
-                    Rectangle { required property var modelData; width: col.width; height: 50; radius: Theme.r(11); color: hh.hovered ? Theme.a(Theme.accent, .2) : Theme.box; Icon { x: 15; anchors.verticalCenter: parent.verticalCenter; name: w.icons[modelData.s]; size: 18; color: Theme.link }
-                        Column { x: 46; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; Txt { width: parent.width; text: modelData.t; font.weight: 600; font.pixelSize: 13 } Txt { width: parent.width; text: modelData.st + (modelData.c ? " · " + modelData.c : ""); font.pixelSize: 12; color: Theme.muted } }
-                        HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: w.goTo(modelData) } } }
-                Timer { id: jump; property string to; interval: 80; onTriggered: { for (let i = 0; i < cards.count; i++) { const c = cards.itemAt(i); if (c && c.title === to) { fl.contentY = Math.max(0, Math.min(c.y + col.y - 14, fl.contentHeight - fl.height)); c.flash() } } } }
-
-                Repeater { id: cards; model: w.find || !w.cur ? [] : w.cur.cards
-                    Rectangle { id: cd; required property var modelData; readonly property string title: App.clean(modelData.title); function flash() { fa.restart() }
-                        width: col.width; height: cc.height + 26; radius: Theme.r(14); color: "transparent"; border.width: glow > 0 ? 3 : 1; border.color: glow > 0 ? Theme.link : Theme.edge; property real glow: 0
-                        SequentialAnimation { id: fa; NumberAnimation { target: cd; property: "glow"; to: 1; duration: 150 } PauseAnimation { duration: 700 } NumberAnimation { target: cd; property: "glow"; to: 0; duration: 500 } }
-                        Column { id: cc; x: 18; y: 13; width: parent.width - 36; spacing: 0
-                            Txt { width: parent.width; text: cd.title; font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(21, 15) }
-                            Txt { visible: !!cd.modelData.hint; width: parent.width; topPadding: 4; bottomPadding: 4; text: App.clean(cd.modelData.hint); font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 }
-                            Repeater { model: cd.modelData.fields; Knob { required property var modelData; f: modelData; host: w } }
-                            Loader { width: parent.width; active: !!cd.modelData.custom && !!w.live; visible: active; source: "Extra.qml"; onLoaded: { item.host = w; item.kind = cd.modelData.custom } } } } }
+            Column {
+                id: bars
+                width: parent.width
+                spacing: 8
+                Strip { m: w.again ? {kind: "info", text: w.again} : null; button: "Потім"; action: "Перезапустити"; onSeen: w.again = ""; onActed: backend.restart() }
+                Strip { m: !w.job && w.msg ? w.msg : null; onSeen: { w.msg = null; App.call("ss", {op: "seen"}) } }
+                Rectangle {
+                    visible: !!w.job; width: parent.width; height: 48; radius: Theme.r(12); color: Theme.a(Theme.accent, .13)
+                    Spin { x: 14; anchors.verticalCenter: parent.verticalCenter; scale: .8 }
+                    Txt { x: 52; height: 48; width: parent.width - 68; text: w.job ? w.job.label + "…" : ""; font.weight: 500 }
+                }
+            }
+            readonly property int topSpace: bars.height ? bars.height + 10 : 0
+            Card {
+                id: tabs
+                visible: !w.listing && w.cur.id !== "home"
+                y: pane.topSpace
+                width: col.width
+                height: 50
+                Row {
+                    anchors { fill: parent; margins: 5 }
+                    spacing: 4
+                    Repeater {
+                        model: w.group ? w.group.tabs : []
+                        SettingsLink {
+                            id: tab
+                            required property var modelData
+                            label: modelData.title
+                            width: (parent.width + parent.spacing) / w.group.tabs.length - parent.spacing
+                            height: parent.height
+                            selected: w.cur.id === modelData.id
+                            onFollow: w.open(modelData.id)
+                            Txt {
+                                anchors.centerIn: parent
+                                width: parent.width - 10
+                                horizontalAlignment: Text.AlignHCenter
+                                text: tab.label
+                                color: tab.ink
+                                font.weight: tab.selected ? 700 : 500
+                                font.pixelSize: tabs.width < 690 ? 13 : 14
+                            }
+                        }
+                    }
+                }
+            }
+            Flickable {
+                id: fl
+                visible: !w.listing
+                y: pane.topSpace + (tabs.visible ? tabs.height + 14 : 0)
+                width: parent.width
+                height: Math.max(0, parent.height - y)
+                clip: true
+                contentHeight: col.height + 18
+                boundsBehavior: Flickable.StopAtBounds
+                Column {
+                    id: col
+                    width: fl.width - 12
+                    spacing: 14
+                    Loader {
+                        width: parent.width
+                        active: w.cur.id === "home" && !!w.live && !!w.vals
+                        visible: active
+                        sourceComponent: SettingsBanner { host: w }
+                    }
+                    Repeater {
+                        id: cards
+                        model: w.cur.cards
+                        SettingsGroup {
+                            required property var modelData
+                            entry: modelData
+                            host: w
+                        }
+                    }
+                }
+            }
+            Bar { view: fl; visible: fl.visible && fl.visibleArea.heightRatio < .999 }
+            SettingsResults {
+                id: results
+                host: w
+                visible: w.listing
+                width: parent.width
+                y: pane.topSpace
+                height: Math.max(0, parent.height - y)
             }
         }
-        Bar { view: fl; visible: fl.visibleArea.heightRatio < .999 }
     }
-    Spin { anchors.centerIn: parent; visible: !w.vals }
+    Spin { anchors.centerIn: parent; visible: !win.visible && !w.failed }
+    Column {
+        visible: w.failed && !win.visible
+        anchors.centerIn: parent
+        spacing: 12
+        Txt { color: Theme.outInk; text: "Не вдалося завантажити налаштування" }
+        Btn { anchors.horizontalCenter: parent.horizontalCenter; text: "Спробувати ще"; icon: "refresh"; onClicked: { w.failed = false; w.load() } }
+    }
 }

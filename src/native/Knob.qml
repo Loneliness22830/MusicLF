@@ -6,22 +6,28 @@ Item {
     property var f: ({})
     property var host: null
     readonly property var v: host && host.vals ? host.vals[f.key] : undefined
-    readonly property bool odd: !!host && !!host.vals && f.key in host.defs && JSON.stringify(host.vals[f.key]) !== JSON.stringify(host.defs[f.key])
+    property bool highlighted: false
+    readonly property bool odd: !!host && host.isChanged(f.key)
     readonly property int textLen: (f.options || []).reduce((a, o) => a + App.clean(o[1]).length + 4, 0)
     readonly property bool under: ["text", "area", "times", "days7", "genres", "templates", "multi", "order", "rubrics"].includes(f.t) || (f.t === "seg" && textLen > 44)
     function put(x) { host.set(f.key, x) }
     visible: !!host && host.shown(f)
-    width: parent ? parent.width : 0; height: visible ? body.height + 16 : 0
-    HoverHandler { id: hv }
+    width: parent ? parent.width : 0; height: visible ? body.height + 22 : 0
+    Rectangle {
+        anchors { fill: parent; leftMargin: -8; rightMargin: -8 }
+        color: k.highlighted ? Theme.a(Theme.link, .13) : "transparent"
+        radius: Theme.r(7)
+    }
+    Rectangle { width: parent.width; height: 1; color: Theme.line }
     Column {
         id: body
-        y: 8; width: parent.width; spacing: k.under ? 8 : 0
+        y: 11; width: parent.width; spacing: k.under ? 8 : 0
         Item {
             width: parent.width; height: Math.max(lab.height, k.under ? 0 : 34)
             Column { id: lab; anchors.verticalCenter: parent.verticalCenter; width: parent.width - (k.under ? 40 : right.width + 50); spacing: 3
                 Txt { width: parent.width; text: App.clean(k.f.label); font.weight: 500; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Txt { visible: !!k.f.help; width: parent.width; text: App.clean(k.f.help || ""); font.pixelSize: 12; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.15 } }
-            Btn { visible: k.odd && hv.hovered && k.f.key !== "paused"; anchors { right: parent.right; rightMargin: k.under ? 0 : right.width + 8; verticalCenter: parent.verticalCenter } icon: "undo"; kind: "ghost"; implicitWidth: 30; implicitHeight: 28; tip: "Повернути стандартне"; onClicked: k.host.reset([k.f.key]) }
+            Btn { visible: k.odd; anchors { right: parent.right; rightMargin: k.under ? 0 : right.width + 8; verticalCenter: parent.verticalCenter } icon: "undo"; kind: "ghost"; implicitWidth: 30; implicitHeight: 28; tip: "Повернути стандартне значення"; onClicked: k.host.reset([k.f.key]) }
             Loader { id: right; active: !k.under; anchors { right: parent.right; verticalCenter: parent.verticalCenter } sourceComponent: k.under ? null : ({sw: cSw, seg: cSeg, sel: cSel, range: cRange, scale: cRange, num: cNum, time: cTime})[k.f.t] || null }
         }
         Loader { active: k.under && k.visible; visible: active; width: parent.width; sourceComponent: !k.under ? null : ({text: cText, area: cArea, seg: cPicks, times: cTimes, days7: cDays, genres: cGenres, templates: cTpl, multi: cMulti, order: cOrder, rubrics: cRub})[k.f.t] || null }
@@ -44,7 +50,10 @@ Item {
                 onEditingFinished: if (text !== "" && Number(text) !== k.v) parent.to(Number(text)); onActiveFocusChanged: if (activeFocus) selectAll(); Keys.onUpPressed: parent.to(Number(k.v) + parent.st); Keys.onDownPressed: parent.to(Number(k.v) - parent.st) }
             Btn { x: parent.width - 33; y: 1; width: 32; kind: "ghost"; Txt { anchors.centerIn: parent; text: "+"; font.pixelSize: Theme.px(20, 17); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; color: Theme.muted } enabled: k.v < k.f.max; onClicked: parent.to(Number(k.v) + parent.st) } }
         Txt { width: Math.max(26, implicitWidth); height: 34; visible: !!k.f.unit; text: k.f.unit || ""; color: Theme.muted; font.pixelSize: 13 } } }
-    Component { id: cTime; Field { width: 88; icon: "clock"; text: k.v || ""; function take() { const m = /^(\d{1,2})[:. ]?(\d{2})$/.exec(text.trim()); if (m && +m[1] < 24 && +m[2] < 60) { const t = App.p2(+m[1]) + ":" + m[2]; if (t !== k.v) k.put(t) } else App.toast("Час — як 09:00", "error"); text = Qt.binding(() => k.v || "") } onAccepted: { take(); input.focus = false } } }
+    Component { id: cTime; Field { width: 88; icon: "clock"; text: k.v || ""
+        readonly property bool editing: input.activeFocus
+        onEditingChanged: if (!editing && text !== k.v) take()
+        function take() { const m = /^(\d{1,2})[:. ]?(\d{2})$/.exec(text.trim()); if (m && +m[1] < 24 && +m[2] < 60) { const t = App.p2(+m[1]) + ":" + m[2]; if (t !== k.v) k.put(t) } else App.toast("Час — як 09:00", "error"); text = Qt.binding(() => k.v || "") } onAccepted: input.focus = false } }
     // текст зберігається, коли натиснули Enter або вийшли з поля
     component Line1: Field { id: ln; property string was; signal took(string t); text: was; readonly property bool foc: input.activeFocus; onFocChanged: if (!foc) go(); onAccepted: input.focus = false; onWasChanged: if (!foc) text = was; function go() { if (text !== was) took(text) } Component.onDestruction: go() }
     Component { id: cText; Line1 { was: k.v === undefined || k.v === null ? "" : String(k.v); hint: k.f.ph || ""; onTook: t => k.put(t) } }

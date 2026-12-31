@@ -29,10 +29,55 @@ Item {
         Btn { visible: ak.on; text: ak.yes; kind: "redfill"; onClicked: { ak.on = false; ak.agreed() } } Btn { visible: ak.on; text: "Ні"; onClicked: ak.on = false } }
     function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
 
-    Component { id: cHealth; Column { spacing: 4; Repeater { model: e.live.health; Item { id: hr; required property var modelData; readonly property bool ok: modelData[0] === "ok"; width: parent.width; height: Math.max(44, hc.height + 12)
-        Rectangle { y: (parent.height - 26) / 2; width: 26; height: 26; radius: Theme.r(13); readonly property color c: hr.ok ? Theme.goodInk : hr.modelData[0] === "bad" ? Theme.badInk : Theme.warnInk; color: Theme.a(c, .16); Icon { anchors.centerIn: parent; name: hr.ok ? "check" : "alert"; size: 14; weight: 2.2; color: parent.c } }
-        Column { id: hc; x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - (hb.visible ? hb.width + 14 : 0); spacing: 2; Txt { width: parent.width; text: App.clean(hr.modelData[1]); font.weight: 600; font.pixelSize: 13 } Txt { width: parent.width; text: App.clean(hr.modelData[2]); font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone } }
-        Btn { id: hb; visible: !hr.ok && hr.modelData[3] !== "home"; anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: "Налаштувати"; onClicked: hr.modelData[3] === "channel" && !e.live.bot.ok ? App.askSetup("") : e.host.open(hr.modelData[3]) } } } } }
+    Component {
+        id: cHealth
+        Grid {
+            id: health
+            columns: width >= 720 ? 2 : 1
+            columnSpacing: 14
+            rowSpacing: 4
+            Repeater {
+                model: e.live.health
+                SettingsLink {
+                    id: status
+                    required property var modelData
+                    readonly property color tone: modelData[0] === "ok" ? Theme.goodInk : modelData[0] === "bad" ? Theme.badInk : Theme.warnInk
+                    width: (health.width - (health.columns - 1) * health.columnSpacing) / health.columns
+                    height: Math.max(54, copy.height + 16)
+                    label: App.clean(modelData[1]) + ". " + App.clean(modelData[2])
+                    onFollow: {
+                        if (modelData[1] === "Бот і канал" && !e.live.bot.ok) App.askSetup("")
+                        else e.host.openStatus(modelData)
+                    }
+                    Rectangle { width: parent.width; height: 1; color: Theme.line }
+                    Icon {
+                        x: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: status.modelData[0] === "ok" ? "done" : "alert"
+                        size: 18
+                        color: status.tone
+                    }
+                    Column {
+                        id: copy
+                        x: 36
+                        width: parent.width - 64
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Txt { width: parent.width; text: App.clean(status.modelData[1]); font.weight: 600; font.pixelSize: 13 }
+                        Txt {
+                            width: parent.width
+                            text: App.clean(status.modelData[2])
+                            font.pixelSize: 12
+                            color: Theme.muted
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                        }
+                    }
+                    Icon { anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } name: "right"; size: 14; color: Theme.muted }
+                }
+            }
+        }
+    }
 
     Component { id: cBot; Column { spacing: 11
         Kv { first: 90; rows: [["Токен", e.live.bot.has_token ? e.live.bot.mask : "не заповнено"], ["Канал", e.live.bot.channel || "не заповнено"]] }
@@ -45,7 +90,7 @@ Item {
         Res { rows: e.got.bot || [] } } }
 
     Component { id: cTest; Column { spacing: 11
-        Row { width: parent.width; spacing: 8; Field { id: tc; width: Math.min(300, parent.width * .5); text: e.live.test; hint: "@мій_тестовий_канал"; onAccepted: ts.clicked() }
+        Row { width: parent.width; spacing: 8; Field { id: tc; width: Math.min(300, parent.width - (e.live.test ? 338 : 130)); text: e.live.test; hint: "@мій_тестовий_канал"; onAccepted: ts.clicked() }
             Btn { id: ts; kind: "acc"; text: "Зберегти"; enabled: e.idle && tc.text.trim() !== e.live.test; onClicked: e.act("test_save", {channel: tc.text.trim()}) }
             Btn { visible: !!e.live.test; enabled: e.idle; text: e.host.doing === "bot_check" ? "Перевіряю…" : "Перевірити"; onClicked: e.act("bot_check", {which: "test", fresh: false}, (r, h) => h.keep("test", r.results || [])) }
             Btn { visible: !!e.live.test; kind: "red"; text: "Прибрати"; enabled: e.idle; onClicked: { tc.text = ""; e.host.keep("test", []); e.act("test_save", {channel: ""}) } } }
@@ -115,7 +160,7 @@ Item {
     Component { id: cQ; Column { spacing: 10
         Rectangle { visible: !!e.got.q; width: parent.width; height: qt.height + 24; radius: Theme.r(11); color: Theme.field; Txt { id: qt; x: 14; y: 12; width: parent.width - 28; text: e.got.q ? e.got.q.text : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 } }
         Note { text: e.got.q ? "Питань у вибраних жанрах: " + e.got.q.count : "" }
-        Row { spacing: 8; Btn { icon: "eye"; text: e.got.q ? "Інший приклад" : "Приклад"; enabled: e.idle; onClicked: e.act("q_sample", {fresh: false}, (r, h) => { if (r.ok) h.keep("q", r) }) }
+        Flow { width: parent.width; spacing: 8; Btn { icon: "eye"; text: e.got.q ? "Інший приклад" : "Приклад"; enabled: e.idle; onClicked: e.act("q_sample", {fresh: false}, (r, h) => { if (r.ok) h.keep("q", r) }) }
             Btn { id: qb; property bool sure: false; icon: "send"; visible: !sure; text: e.host.doing === "q_now" ? "Надсилаю…" : "Надіслати зараз"; enabled: e.idle && e.live.bot.ok; onClicked: sure = true }
             Txt { visible: qb.sure; height: 32; text: "Надіслати питання " + (e.v.q_target === "test" ? "в тестовий канал?" : "в канал?"); font.pixelSize: 13; font.weight: 500 } Btn { visible: qb.sure; kind: "acc"; text: "Так, надіслати"; onClicked: { qb.sure = false; e.act("q_now") } } Btn { visible: qb.sure; text: "Ні"; onClicked: qb.sure = false } } } }
 
@@ -140,14 +185,14 @@ Item {
         Ask { visible: e.live.trash.length > 1; text: "Очистити кошик"; icon: "trash"; ask: "Видалити все з кошика назавжди?"; yes: "Так, видалити"; onAgreed: e.act("trash_empty") } } }
 
     Component { id: cDisk; Column { spacing: 10; Kv { visible: rows.length > 0; rows: e.got.disk || [] }
-        Row { spacing: 8; Btn { icon: "chart"; text: e.host.doing === "disk" ? "Рахую…" : "Що скільки займає"; enabled: e.idle; onClicked: e.act("disk", {fresh: false}, (r, h) => h.keep("disk", r.rows || [])) } Btn { text: e.host.doing === "clean_now" ? "Прибираю…" : "Прибрати зараз"; tip: "Тимчасові файли, старі журнали й архів за правилами вище"; enabled: e.idle; onClicked: e.act("clean_now", {}, () => { if (e.got.disk) e.act("disk", {fresh: false}, (r, h) => h.keep("disk", r.rows || [])) }) } Btn { icon: "files"; text: "Папка програми"; onClicked: e.act("open_folder", {fresh: false}) } } } }
+        Flow { width: parent.width; spacing: 8; Btn { icon: "chart"; text: e.host.doing === "disk" ? "Рахую…" : "Що скільки займає"; enabled: e.idle; onClicked: e.act("disk", {fresh: false}, (r, h) => h.keep("disk", r.rows || [])) } Btn { text: e.host.doing === "clean_now" ? "Прибираю…" : "Прибрати зараз"; tip: "Тимчасові файли, старі журнали й архів за правилами вище"; enabled: e.idle; onClicked: e.act("clean_now", {}, () => { if (e.got.disk) e.act("disk", {fresh: false}, (r, h) => h.keep("disk", r.rows || [])) }) } Btn { icon: "files"; text: "Папка програми"; onClicked: e.act("open_folder", {fresh: false}) } } } }
     Component { id: cCloud; Column { visible: !!e.v.cloud_on; spacing: 9
         Note { visible: !!e.v.cloud_on; text: (e.live.cloud.found.length ? "Знайдено: " + e.live.cloud.found.map(c => c[0]).join(", ") + ". " : "Хмарних папок не знайдено, вкажи свою. ") + (e.live.cloud.last ? "Остання копія: " + e.live.cloud.last : "") }
         Row { visible: !!e.v.cloud_on; spacing: 8; Repeater { model: e.v.cloud_dir ? [] : e.live.cloud.found; Btn { required property var modelData; text: modelData[0]; onClicked: e.host.set("cloud_dir", modelData[1]) } } Btn { text: e.host.doing === "cloud_now" ? "Копіюю…" : "Скопіювати зараз"; enabled: e.idle && !!e.v.cloud_dir; onClicked: e.act("cloud_now") } } } }
 
     Component { id: cAuto; Column { spacing: 12
         Note { visible: !e.live.auto.supported; text: "Автозапуск доступний лише у Windows." }
-        Row { visible: e.live.auto.stray.length > 0; spacing: 10; Txt { width: 520; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13; color: Theme.badInk; text: "У «Автозавантаженні» лежить зайва копія програми (" + e.live.auto.stray.join(", ") + "), через неї при вході у Windows з'являється помилка." } Btn { text: "Прибрати"; kind: "acc"; onClicked: e.act("stray") } }
+        Row { width: parent.width; visible: e.live.auto.stray.length > 0; spacing: 10; Txt { width: parent.width - strayBtn.width - 10; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13; color: Theme.badInk; text: "У «Автозавантаженні» лежить зайва копія програми (" + e.live.auto.stray.join(", ") + "), через неї при вході у Windows з'являється помилка." } Btn { id: strayBtn; text: "Прибрати"; kind: "acc"; onClicked: e.act("stray") } }
         Item { visible: e.live.auto.supported; width: parent.width; height: Math.max(34, al.height); Column { id: al; width: parent.width - 80; spacing: 3; anchors.verticalCenter: parent.verticalCenter; Txt { text: "Запускати разом із Windows"; font.weight: 500 } Txt { width: parent.width; font.pixelSize: 12; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; text: "За 10–20 секунд після входу. Без цього після перезавантаження ПК пости не вийдуть, поки не відкриєш програму." } }
             Sw { anchors { right: parent.right; verticalCenter: parent.verticalCenter } on: e.live.auto.on; onToggled: z => e.act("autostart", {on: z}) } }
         Item { width: parent.width; height: Math.max(34, rl.height); Column { id: rl; width: parent.width - 170; spacing: 3; anchors.verticalCenter: parent.verticalCenter; Txt { text: "Перезапустити програму"; font.weight: 500 }
@@ -161,7 +206,7 @@ Item {
         Row { visible: !e.live.pin; spacing: 8; Field { id: p1; width: 200; secret: true; hint: "Новий PIN (4–12 цифр)"; onAccepted: p2.input.forceActiveFocus() } Field { id: p2; width: 140; secret: true; hint: "Ще раз"; onAccepted: pb.clicked() } Btn { id: pb; kind: "acc"; text: "Поставити"; enabled: e.idle && !!p1.text && !!p2.text; onClicked: e.act("pin_set", {p1: p1.text, p2: p2.text}, (r, h) => { p1.text = ""; p2.text = "" }) } } } }
 
     Component { id: cCheck; Column { spacing: 12
-        Row { spacing: 8; Btn { kind: "acc"; text: e.host.doing === "selfcheck" ? "Перевіряю… до пів хвилини" : "Перевірити все"; enabled: e.idle; onClicked: e.act("selfcheck", {fresh: false}, (r, h) => { const o = {bad: 0, warn: 1, ok: 2}; h.keep("check", (r.results || []).sort((a, b) => o[a[0]] - o[b[0]])) }) }
+        Flow { width: parent.width; spacing: 8; Btn { kind: "acc"; text: e.host.doing === "selfcheck" ? "Перевіряю… до пів хвилини" : "Перевірити все"; enabled: e.idle; onClicked: e.act("selfcheck", {fresh: false}, (r, h) => { const o = {bad: 0, warn: 1, ok: 2}; h.keep("check", (r.results || []).sort((a, b) => o[a[0]] - o[b[0]])) }) }
             Btn { text: "Виправити, що можна"; tip: "Папки, тимчасові файли, зайва копія з автозавантаження, планувальник"; enabled: e.idle; onClicked: e.act("fix_all", {}, (r, h) => h.keep("fixed", r.fixed || [])) } Btn { icon: "chart"; text: "Ресурси"; enabled: e.idle; onClicked: e.act("resources", {fresh: false}, (r, h) => h.keep("res", r.rows || [])) } }
         Res { rows: !e.got.fixed ? [] : e.got.fixed.length ? e.got.fixed.map(f => [f[0] ? "ok" : "warn", f[0] ? "Виправлено" : "Потрібна твоя дія", f[1]]) : [["ok", "Нічого виправляти", ""]] }
         Kv { visible: rows.length > 0; rows: (e.got.res || []).map(r => [r[0], r[1] + (r[2] ? " · " + r[2] : "")]) }
@@ -172,7 +217,7 @@ Item {
         Kv { visible: !!up.on; first: 150; rows: !up.on ? [] : [["Встановлена версія", up.on.cur], ["Остання перевірка", up.on.checked || "ще не було"]].concat(up.on.new ? [["Є новіша", up.on.new.version]] : []) }
         Row { spacing: 8; Btn { visible: !!App.info.upd; kind: "acc"; text: "Що нового й оновити"; onClicked: App.askUpdate() } Btn { icon: "refresh"; kind: App.info.upd ? "solid" : "acc"; enabled: !up.asking; text: up.asking ? "Перевіряю…" : "Перевірити зараз"; onClicked: up.look("check") } }
         Lab { text: "Оновити з файлу" }
-        Row { spacing: 8; Btn { icon: "files"; text: "Обрати архів (.zip)"; enabled: e.idle; onClicked: e.host.pick("zip", "zip") } Ask { visible: !!e.live.upd_last; text: "Відкотити останнє"; ask: "Повернути попередні версії файлів?"; onAgreed: e.act("upd_back") } }
+        Flow { width: parent.width; spacing: 8; Btn { icon: "files"; text: "Обрати архів (.zip)"; enabled: e.idle; onClicked: e.host.pick("zip", "zip") } Ask { visible: !!e.live.upd_last; text: "Відкотити останнє"; ask: "Повернути попередні версії файлів?"; onAgreed: e.act("upd_back") } }
         Note { visible: !!up.u; color: Theme.text; text: !up.u ? "" : "Буде замінено файлів: " + up.u.replace.length + (up.u.replace.length ? " (" + up.u.replace.slice(0, 6).join(", ") + (up.u.replace.length > 6 ? " …" : "") + ")" : "") + (up.u.add.length ? "\nНових: " + up.u.add.length + " (" + up.u.add.slice(0, 6).join(", ") + (up.u.add.length > 6 ? " …" : "") + ")" : "") + (up.u.skipped ? "\nПропущено сторонніх: " + up.u.skipped : "") }
         Row { visible: !!up.u; spacing: 8; Btn { kind: "acc"; text: "Оновити"; enabled: e.idle; onClicked: { const p = e.got.zip; e.host.keep("upd", null); e.act("upd_apply", {paths: p}) } } Btn { text: "Скасувати"; onClicked: e.host.keep("upd", null) } }
         Note { visible: !!e.live.upd_last; text: e.live.upd_last ? "Останнє оновлення: " + e.live.upd_last.slot.replace("_", " ").replace(/-(\d\d)-(\d\d)$/, ":$1") + " · файлів: " + e.live.upd_last.n : "" } } }
@@ -181,14 +226,14 @@ Item {
         Lab { text: "Налаштування у файл (без токена й каналу)" }
         Row { spacing: 8; Btn { icon: "save"; text: "Зберегти у файл"; enabled: e.idle; onClicked: e.act("export") } Btn { visible: !imp.on; text: "Відновити з файлу"; enabled: e.idle; onClicked: e.host.pick("json", "json") } }
         Lab { visible: e.live.daily.length > 0; text: "Щоденні копії (програма робить їх сама)" }
-        Row { visible: e.live.daily.length > 0; spacing: 8; Drop { id: dd; property string pick: e.live.daily.length ? e.live.daily[0][1] : ""; value: pick; items: e.live.daily.map(d => ({k: d[1], t: d[0]})); onPicked: k => pick = k } Ask { id: imp; text: "Відновити цей день"; ask: "Замінити поточні налаштування?"; onAgreed: e.act("daily_restore", {path: dd.pick}, (r, h) => h.load()) } }
+        Flow { width: parent.width; visible: e.live.daily.length > 0; spacing: 8; Drop { id: dd; property string pick: e.live.daily.length ? e.live.daily[0][1] : ""; value: pick; items: e.live.daily.map(d => ({k: d[1], t: d[0]})); onPicked: k => pick = k } Ask { id: imp; text: "Відновити цей день"; ask: "Замінити поточні налаштування?"; onAgreed: e.act("daily_restore", {path: dd.pick}, (r, h) => h.load()) } }
         Lab { text: "Повна копія: налаштування, реклама й обкладинка одним архівом" }
-        Row { spacing: 10; Sw { id: sc; anchors.verticalCenter: parent.verticalCenter; on: false; onToggled: z => on = z } Txt { height: 32; text: "з токеном і ключами Telegram"; font.pixelSize: 13 } Field { id: pw; width: 170; secret: true; hint: sc.on ? "Пароль (дуже раджу)" : "Пароль (необов'язково)" } }
+        Row { spacing: 10; Sw { id: sc; anchors.verticalCenter: parent.verticalCenter; on: false; onToggled: z => on = z } Txt { height: 32; text: "з токеном і ключами Telegram"; font.pixelSize: 13 } Field { id: pw; width: 210; secret: true; hint: sc.on ? "Пароль (дуже раджу)" : "Пароль (необов'язково)" } }
         Row { spacing: 8; Btn { icon: "save"; text: e.host.doing === "full_backup" ? "Збираю…" : "Зробити копію"; enabled: e.idle; onClicked: e.act("full_backup", {secrets: sc.on, pw: pw.text}, (r, h) => { if (r.ok) pw.text = "" }) } Btn { text: "Відновити повну"; enabled: e.idle; onClicked: e.host.pick("backup", "backup") } }
         Rectangle { visible: !!e.got.full; width: parent.width; height: 100; radius: Theme.r(11); color: Theme.field; Column { x: 14; y: 12; width: parent.width - 28; spacing: 10; Txt { width: parent.width; font.pixelSize: 13; text: "Відновити з «" + (e.got.full ? e.got.full[0].split(/[\\/]/).pop() : "") + "»? Поточні налаштування заміняться." }
             Row { spacing: 8; Field { id: fp; width: 190; secret: true; hint: "Пароль, якщо був" } Btn { kind: "acc"; text: "Відновити"; onClicked: { const p = e.got.full; e.act("full_restore", {paths: p, pw: fp.text}, (r, h) => { if (r.ok) { h.keep("full", null); h.load() } fp.text = "" }) } } Btn { text: "Скасувати"; onClicked: e.host.keep("full", null) } } } }
         Note { text: "Файл копії з'явиться в папці програми. Пароль ніде не зберігається." }
         Ask { text: "Скинути всі налаштування"; ask: "Скинути ВСІ налаштування до стандартних?"; yes: "Так, скинути"; onAgreed: e.act("reset_all", {}, (r, h) => h.load()) } } }
 
-    Component { id: cMove; Note { color: Theme.text2; lineHeight: 1.45; text: "1. Тут: «Повна копія» (вище) з токеном і паролем.\n2. Скопіюй усю папку програми на флешку чи в хмару. Папку done можна не брати.\n3. На новому ПК: запусти MusicLF-PC.exe, далі Налаштування, Система, «Відновити повну» і пароль.\n4. Тут програму після переїзду закрий, щоб два ПК не публікували одне й те саме." } }
+    Component { id: cMove; Note { color: Theme.text2; lineHeight: 1.45; text: "1. Відкрий «Копіювання й відновлення» й зроби повну копію з токеном і паролем.\n2. Скопіюй усю папку програми на флешку чи в хмару. Папку done можна не брати.\n3. На новому ПК: запусти MusicLF-PC.exe, відкрий «Налаштування → Файли й копії → Резервні копії». Натисни «Відновити повну» й введи пароль.\n4. Тут програму після переїзду закрий, щоб два ПК не публікували одне й те саме." } }
 }
