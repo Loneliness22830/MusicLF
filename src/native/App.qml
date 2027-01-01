@@ -6,7 +6,9 @@ QtObject {
     id: app
     property var waiting: ({})
     property real viewportWidth: 980
+    // Visibility governs data refresh; focus governs only visual work.
     property bool foreground: backend.shown
+    property bool visualActive: false
     onForegroundChanged: if (foreground) refresh()
     property int seq: 0
     property int questionRev: 0

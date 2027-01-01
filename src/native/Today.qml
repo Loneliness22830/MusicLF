@@ -217,7 +217,7 @@ Item {
                                     Repeater { model: tl.put
                                         Item { required property var modelData; x: modelData.x; z: dh.hovered ? 3 : 1; opacity: modelData.old ? .45 : 1
                                             Rectangle { visible: modelData.k === 1; x: -.5; y: -16; width: 1; height: 18; color: Theme.line2 }
-                                            Rectangle { x: -6; y: 0; width: 12; height: 12; radius: Theme.r(6); color: modelData.m.k === "done" ? Theme.mix(Theme.card, Theme.text, .7) : t.ink[modelData.m.k]; border.width: 2.5; border.color: Theme.card; scale: dh.hovered ? 1.35 : 1; Behavior on scale { NumberAnimation { duration: 110 } } }
+                                            Rectangle { x: -6; y: 0; width: 12; height: 12; radius: Theme.r(6); color: modelData.m.k === "done" ? Theme.mix(Theme.card, Theme.text, .7) : t.ink[modelData.m.k]; border.width: 2.5; border.color: Theme.card; scale: dh.hovered ? 1.35 : 1; Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 110 } } }
                                             Txt { visible: modelData.k >= 0; x: -width / 2; y: modelData.k ? -36 : -19; text: modelData.m.t; font.pixelSize: 12; font.weight: 600; color: modelData.m.k === "done" ? Theme.muted : Theme.text2 }
                                             Item { id: hot; x: -10; y: -6; width: 20; height: 24; HoverHandler { id: dh } Tip { shown: dh.hovered; text: modelData.m.t + " · " + modelData.m.label + (modelData.m.tip ? "\n" + modelData.m.tip : "") } } } }
                                 }

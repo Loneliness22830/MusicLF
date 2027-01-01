@@ -13,6 +13,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 from PySide6.QtCore import QCoreApplication, QEvent, QUrl, QByteArray
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow, QQuickItem
+from PySide6.QtGui import QWindow
 from PySide6.QtMultimedia import QAudioBuffer, QAudioFormat
 from PySide6.QtWidgets import QApplication
 
@@ -75,7 +76,8 @@ def run(folder):
     engine.rootContext().setContextProperty("backend",br)
     engine.addImportPath(str(SRC/"native"))
     engine.load(QUrl.fromLocalFile(str(SRC/"native/Main.qml")))
-    win=engine.rootObjects()[0];win.resize(1350,750);win.show()
+    win=engine.rootObjects()[0];win.resize(1350,750);win.show();win.requestActivate()
+    other=QWindow();other.resize(250,180)
 
     def js(code):
         e=QQmlExpression(engine.contextForObject(win),win,code)
@@ -114,6 +116,19 @@ def run(folder):
         assert not win.grabWindow().isNull()
         if os.environ.get("MLF_WAVE_SCREENSHOT"):
             win.grabWindow().save(os.environ["MLF_WAVE_SCREENSHOT"])
+        # Switch to another window while MusicLF stays visible. Audio must
+        # keep progressing, but the decoder meter and animated wave must stop.
+        js("App.deck.seek(.30)")
+        other.show();other.requestActivate()
+        until(lambda:not js("App.visualActive") and js("App.foreground"))
+        assert js("!Theme.motion && Theme.motionEnabled && App.deck.playing && !App.deck.waveRunning")
+        assert br.waveLevels()==[0.,0.,0.,0.]
+        at=js("App.deck.pos");phase=canvas.property("phase")
+        until(lambda:js("App.deck.pos")>at+.10)
+        assert canvas.property("phase")==phase
+        win.requestActivate();until(lambda:js("App.visualActive && App.deck.waveRunning"))
+        other.hide()
+        js("App.deck.seek(.45)")
         js("App.go('notes')")
         until(lambda:not js("App.deck.waveRunning"))
         assert br.waveLevels()==[0.,0.,0.,0.] and js("App.deck.playing")
@@ -124,6 +139,18 @@ def run(folder):
         until(lambda:max(planet.property("musicBands").toVariant())>.2)
         crown=win.findChild(QQuickItem,"musicCrown")
         assert crown and crown.isVisible()
+        assert planet.property("visualRunning")
+        js("App.deck.seek(.30)")
+        other.show();other.requestActivate()
+        until(lambda:not js("App.visualActive") and not planet.property("visualRunning"))
+        assert js("App.foreground && App.deck.playing && !App.deck.waveRunning")
+        tm=planet.property("t");lon=planet.property("lon");at=js("App.deck.pos")
+        until(lambda:js("App.deck.pos")>at+.10)
+        assert planet.property("t")==tm and planet.property("lon")==lon and planet.property("musicMix")==0.
+        win.requestActivate();until(lambda:js("App.visualActive && App.deck.waveRunning") and planet.property("visualRunning"))
+        other.hide()
+        until(lambda:planet.property("t")>tm)
+        js("App.deck.seek(.45)")
         if os.environ.get("MLF_PLANET_SCREENSHOT"):
             win.grabWindow().save(os.environ["MLF_PLANET_SCREENSHOT"])
         js("App.deck.pause()")
@@ -138,11 +165,14 @@ def run(folder):
             br.relook();app.processEvents()
             assert js("Theme.performance")==profile
             assert js("App.deck.waveRunning") and js("App.deck.playing")
+        win.showMinimized();until(lambda:not js("App.visualActive") and not js("App.deck.waveRunning"))
+        assert js("App.deck.playing")
+        win.showNormal();win.requestActivate();until(lambda:js("App.visualActive && App.deck.waveRunning"))
         win.hide();br.set_shown(False)
         until(lambda:not js("App.deck.waveRunning"))
         assert js("App.deck.playing") and not js("App.foreground")
         assert br.waveLevels()==[0.,0.,0.,0.]
-        br.set_shown(True);win.show()
+        br.set_shown(True);win.show();win.requestActivate()
         until(lambda:js("App.deck.waveRunning"))
         assert js("App.deck.playing")
         appsettings.put(lite_mode=True)
@@ -151,8 +181,9 @@ def run(folder):
         assert br.waveLevels()==[0.,0.,0.,0.]
         js("App.deck.close()")
         assert not warnings,warnings
-        print("OK: real audio, smooth header, frequency bands, standby crown, seek, pause, navigation, lite mode.")
+        print("OK: real audio, focus loss pauses visual metering and globe without pausing audio, focus return, minimize/tray and lite mode.")
     finally:
+        other.close();other.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
         br._pool.waitForDone(4000)
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)

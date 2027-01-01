@@ -15,7 +15,7 @@ Loader {
         objectName: "pulseWaveSurface"
         readonly property bool bright: wave.preview || Theme.dark
         readonly property bool hollow: wave.hollow
-        readonly property bool listening: wave.reactive && Theme.motion && !Theme.lite && App.foreground
+        readonly property bool listening: wave.reactive && Theme.motion && !Theme.lite && App.visualActive
         readonly property bool animating: listening && wave.playing
         readonly property bool gpu: listening && !hollow && GraphicsInfo.api !== GraphicsInfo.Software && gpuWave.status !== ShaderEffect.Error
         property real amp: 0

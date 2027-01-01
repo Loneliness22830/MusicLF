@@ -7,6 +7,8 @@ Item {
     required property bool quiet
     required property bool success
     required property bool error
+    readonly property bool spinning: art.playing && !art.quiet && Theme.motion
+    objectName: "lockArtwork"
     property real unit: width / 450
     property real beat: 0
     readonly property real corner: Theme.r(20) * unit
@@ -18,7 +20,7 @@ Item {
     function hit() {
         if (Theme.motion) kick.restart()
     }
-    NumberAnimation { id: kick; target: art; property: "beat"; from: 1; to: 0; duration: 420; easing.type: Easing.OutCubic }
+    NumberAnimation { id: kick; target: art; property: "beat"; from: 1; to: 0; duration: Theme.motion ? 420 : 0; easing.type: Easing.OutCubic }
     onPrimaryChanged: repaint()
     onSecondChanged: repaint()
     onFlareChanged: repaint()
@@ -155,7 +157,7 @@ Item {
                 }
             }
             RotationAnimator on rotation {
-                running: art.playing && !art.quiet
+                running: art.spinning
                 from: 0; to: 360; duration: 38000; loops: Animation.Infinite
             }
         }

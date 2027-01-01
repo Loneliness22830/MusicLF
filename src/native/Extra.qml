@@ -180,7 +180,7 @@ Item {
             visible: !!result && !!result.picture
             radius: Theme.r(12); color: Theme.field; clip:true
             Image { objectName:"qPreviewImage"; readonly property bool ready: status === Image.Ready; anchors.fill:parent; anchors.margins:10; fillMode:Image.PreserveAspectFit; visible:!result || result.format!=="gif"; source:visible&&result ? result.picture : ""; asynchronous:true }
-            AnimatedImage { objectName:"qPreviewGif"; readonly property bool ready: status === Image.Ready; anchors.fill:parent; anchors.margins:10; fillMode:Image.PreserveAspectFit; visible:!!result&&result.format==="gif"; source:visible ? result.picture : ""; playing:visible&&backend.shown; cache:false }
+            AnimatedImage { objectName:"qPreviewGif"; readonly property bool ready: status === Image.Ready; anchors.fill:parent; anchors.margins:10; fillMode:Image.PreserveAspectFit; visible:!!result&&result.format==="gif"; source:visible ? result.picture : ""; playing:visible&&backend.shown; paused:!App.visualActive; cache:false }
         }
         Area { id:draft; objectName:"qDraftText"; visible:!!result; least:84; most:150; hint:"Редагуй питання"; onEdited: questionEditor.sure=false }
         Note { text: result && result.caption ? "Підпис: "+result.caption : "" }

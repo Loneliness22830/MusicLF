@@ -308,7 +308,7 @@ Item {
                         id:animation;objectName:"qPreviewGif";readonly property bool ready:animation.status===Image.Ready
                         anchors.fill:parent;anchors.margins:8;fillMode:Image.PreserveAspectFit
                         source:q.result && q.result.format==="gif" ? q.result.picture : ""
-                        visible:!!source.toString();playing:visible && App.foreground;cache:false
+                        visible:!!source.toString();playing:visible && App.foreground;paused:!App.visualActive;cache:false
                         opacity:q.pending && !!q.result ? .60:1
                     }
                     Flickable {

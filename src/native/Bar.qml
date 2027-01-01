@@ -13,7 +13,7 @@ Item {
         y: bar.view.visibleArea.yPosition * bar.height
         height: Math.max(34, bar.view.visibleArea.heightRatio * bar.height)
         color: Theme.text; opacity: drag.pressed ? .9 : drag.containsMouse ? .7 : bar.view.moving ? .5 : .3
-        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 160 } }
     }
     MouseArea {
         id: drag

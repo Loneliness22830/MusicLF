@@ -73,7 +73,7 @@ Item {
                 color: it.w > 1 && !it.foreign || hh.hovered ? Theme.nightAccent : "#ffffff"; border.width: it.w > 1 ? 1.5 : 0; border.color: Theme.night }
             Rectangle { visible: Theme.look === "brut" && label.visible; opacity: label.opacity; x: label.x - 3; y: label.y; width: it.tw + 6; height: it.th; color: Theme.night }      // на друкарських крапках назва без тла не читається
             Txt { id: label; x: it.side === 0 ? 9 : it.side === 1 ? -width - 9 : -width / 2; y: it.side < 2 ? -height / 2 : it.side === 2 ? -height - 4 : 5; visible: opacity > .02; opacity: hh.hovered ? 1 : it.named ? (it.foreign ? .62 : it.w ? 1 : .88) : 0
-                Behavior on opacity { NumberAnimation { duration: 160 } }
+                Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 160 } }
                 text: it.d[0]; elide: Text.ElideNone; color: "#ffffff"; font.pixelSize: it.w === 3 ? 17 : it.w === 2 ? 14 : 12; font.weight: it.w > 1 && !it.foreign ? 600 : 500; style: Text.Outline; styleColor: Theme.a(Theme.night, .85) }
             Rectangle { visible: hh.hovered && !!it.d[4]; x: 5; y: it.side === 3 ? 25 : 13; width: ob.implicitWidth + 14; height: 22; radius: Theme.r(6); color: Theme.mix(Theme.night, Theme.paper, .08); border.color: Theme.nightEdge
                 Txt { id: ob; anchors.centerIn: parent; text: it.d[4]; font.pixelSize: 12; color: Theme.paper2 } }

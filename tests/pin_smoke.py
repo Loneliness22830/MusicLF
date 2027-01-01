@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt, QUrl
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -46,6 +46,7 @@ def run(folder):
     win.resize(980, 640)
     win.show()
     win.requestActivate()
+    other=QWindow();other.resize(200,160)
 
     def until(condition):
         deadline = time.monotonic() + 8
@@ -73,6 +74,13 @@ def run(folder):
         field = win.findChild(QQuickItem, "pinInput")
         until(field.hasActiveFocus)
         assert win.property("locked")
+        art=win.findChild(QQuickItem,"lockArtwork")
+        until(lambda:art.property("spinning"))
+        other.show();other.requestActivate()
+        until(lambda:not win.property("animationActive") and not art.property("spinning"))
+        assert win.property("locked")
+        win.requestActivate();until(lambda:art.property("spinning"))
+        other.hide()
         for style in looks.LOOKS:
             for mode in ("light", "dark"):
                 appsettings.put(look=style, mode=mode, lite_mode=mode == "light")
@@ -119,6 +127,7 @@ def run(folder):
         assert not warnings, warnings
         print("OK", len(looks.LOOKS), "styles, dark/light, reduced motion, keyboard, keypad, timeout, unlock")
     finally:
+        other.close();other.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
         backend._pool.waitForDone(4000)
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

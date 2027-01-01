@@ -12,7 +12,8 @@ QtObject {
     readonly property color pink: dark ? "#ff53c5" : "#c1269f"
     readonly property color violet: dark ? "#9864ff" : "#6934de"
     readonly property bool dark: c.mode === "dark"
-    readonly property bool motion: c.motion
+    readonly property bool motionEnabled: c.motion
+    readonly property bool motion: motionEnabled && App.visualActive
     readonly property bool lite: c.lite
     readonly property string performance: c.performance || "balanced"
     readonly property bool eco: performance === "eco"

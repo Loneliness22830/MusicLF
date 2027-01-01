@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageChops
 from PySide6.QtCore import QCoreApplication,QEvent,QUrl,QPointF,Qt
 from PySide6.QtQml import QQmlApplicationEngine,QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtGui import QWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -255,7 +256,8 @@ def run(folder):
     engine.rootContext().setContextProperty("backend",backend)
     engine.addImportPath(str(native))
     engine.load(QUrl.fromLocalFile(str(native/"Main.qml")))
-    win=engine.rootObjects()[0];win.resize(1300,840);win.show()
+    win=engine.rootObjects()[0];win.resize(1300,840);win.show();win.requestActivate()
+    other=QWindow();other.resize(220,160)
     def js(code):
         exp=QQmlExpression(engine.contextForObject(win),win,code)
         val,_=exp.evaluate()
@@ -340,6 +342,19 @@ def run(folder):
         js('pages.item.set("q_format","gif");pages.item.set("q_gif_seconds",2);pages.item.set("q_gif_fps",4)')
         until(lambda:js("pages.item.current && pages.item.result.format === 'gif'"))
         until(lambda:visual_find(win.contentItem(),"qPreviewGif").property("ready"))
+        gif=visual_find(win.contentItem(),"qPreviewGif")
+        until(lambda:not gif.property("paused"))
+        other.show();other.requestActivate()
+        until(lambda:js("!App.visualActive && App.foreground") and gif.property("paused"))
+        frame=gif.property("currentFrame")
+        # Real undo timers and saving are not suspended with decorative motion.
+        js('undo.offer({id:"test",text:"Test",sec:.6})')
+        until(lambda:not js("!!undo.u"))
+        assert gif.property("currentFrame")==frame and js("pages.item.current")
+        win.requestActivate()
+        until(lambda:js("App.visualActive") and not gif.property("paused"))
+        other.hide()
+        until(lambda:gif.property("currentFrame")!=frame)
         assert js("pages.item.result.text")== "Оновлене питання?"
         js('pages.item.set("q_format","sticker")')
         until(lambda:js("pages.item.current && pages.item.result.format === 'sticker'"))
@@ -391,6 +406,7 @@ def run(folder):
         assert not warnings,warnings
         print("OK: 8,347 unique questions, legacy rotation, 14 genres, 18 styles, 12 palettes, 5 layouts, 5 animations, exact delivery and live stats.")
     finally:
+        other.close();other.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
         backend._pool.waitForDone(4000)
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)

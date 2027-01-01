@@ -44,8 +44,15 @@ Item {
     property real base: 0
     property real stamp: 0
     readonly property real pos: dk ? dk.pos : 0
-    onPosChanged: { base = pos; stamp = Date.now(); if (!tick.running) seek(false) }
-    Timer { id: tick; interval: 50; repeat: true; running: ly.visible && App.foreground && ly.sync && !!ly.dk && ly.dk.playing; triggeredOnStart: true; onTriggered: ly.seek(false) }
+    onPosChanged: { base = pos; stamp = Date.now(); if (App.visualActive && !tick.running) seek(false) }
+    Timer { id: tick; interval: 50; repeat: true; running: ly.visible && App.visualActive && ly.sync && !!ly.dk && ly.dk.playing; triggeredOnStart: true; onTriggered: ly.seek(false) }
+    Connections {
+        target: App
+        function onVisualActiveChanged() {
+            if (App.visualActive) { ly.base=ly.pos; ly.stamp=Date.now(); ly.seek(true) }
+            else if (glide.running) glide.stop()
+        }
+    }
     function seek(jump) {
         now = base + (tick.running ? Math.min(.4, (Date.now() - stamp) / 1000) : 0) - shift + .12
         if (!sync) return
@@ -120,24 +127,24 @@ Item {
                 width: list.width; height: gap ? (on || !ly.sync ? 34 : ly.sync ? 22 : 12) : tx.height + (pad ? 14 : 0)
                 Behavior on height { enabled: Theme.motion; NumberAnimation { duration: 200 } }
                 opacity: !ly.sync || on || lh.hovered || ly.free ? 1 : past ? .76 : Math.max(.74, 1 - (index - ly.at) * .05)
-                Behavior on opacity { NumberAnimation { duration: 260 } }
+                Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 260 } }
                 // плашка: лайм у «Бруталізмі», бульбашка в «Telegram», скло у «Склі»
                 Rectangle { visible: !ln.gap && !!(ln.k.plate || ln.k.bubble || ln.k.pane) && (ln.on || !!ln.k.bubble); width: Math.min(ln.width, tx.contentWidth + ln.pad * 2); height: tx.height + 12; radius: ln.k.plate ? 0 : Theme.r(ln.k.bubble ? 15 : 13)
                     color: ln.k.plate ? Theme.accent : ln.k.bubble ? (ln.on ? Theme.accent : Theme.a(Theme.text, Theme.dark ? .07 : .06)) : Theme.a("#ffffff", Theme.dark ? .16 : .62); border.width: ln.k.pane || ln.k.plate && !Theme.dark ? 1 : 0; border.color: ln.k.plate ? Theme.edge : Theme.a("#ffffff", .5)
-                    Behavior on color { ColorAnimation { duration: 200 } } }
-                Rectangle { visible: !!ln.k.bar && !ln.gap; width: 4; radius: 2; height: ln.on ? tx.height : 0; anchors.verticalCenter: tx.verticalCenter; color: Theme.accent; Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
+                    Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 200 } } }
+                Rectangle { visible: !!ln.k.bar && !ln.gap; width: 4; radius: 2; height: ln.on ? tx.height : 0; anchors.verticalCenter: tx.verticalCenter; color: Theme.accent; Behavior on height { enabled: Theme.motion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
                 Text { id: tx
                     visible: !ln.gap; x: ln.pad; y: ln.pad ? 6 : 0; width: ln.width - ln.pad * 2 - (ln.mid || ln.pad ? 0 : 20); text: ln.modelData[1]; textFormat: Text.PlainText; wrapMode: Text.Wrap
                     font.family: ly.face; font.pixelSize: ly.sync ? ly.px : Math.round(ly.px * .72); font.weight: ln.on && ln.k.on ? ln.k.on : ln.k.w; font.capitalization: ln.k.caps ? Font.AllUppercase : Font.MixedCase; font.wordSpacing: ln.k.caps ? 3 : 0
                     horizontalAlignment: ln.mid ? Text.AlignHCenter : Text.AlignLeft; lineHeight: ln.k.caps ? .98 : 1.12; color: ln.ink
                     transformOrigin: ln.mid ? Item.Center : Item.Left; scale: ln.on && !ln.pad && Theme.motion ? 1.03 : 1
-                    Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } Behavior on color { ColorAnimation { duration: 220 } }
+                    Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 220 } }
                     layer.enabled: ln.on && !!ln.k.glow && Theme.dark && !Theme.lite; layer.effect: MultiEffect { shadowEnabled: true; shadowColor: Theme.accent; shadowBlur: 1; shadowScale: 1; shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 28; brightness: .05 } }
                 // «Орбіта»: тонка лінія, що дотягується до кінця рядка
                 Rectangle { visible: !!ln.k.line && ln.on && !ln.gap; y: tx.height + 5; width: Math.max(2, tx.contentWidth * ly.part); height: 1.5; color: Theme.accent2; Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: 3; color: Theme.accent2 } }
                 // програш: три крапки наповнюються
                 Row { visible: ln.gap && ly.sync; spacing: 9; x: ln.mid ? (ln.width - width) / 2 : ln.pad; anchors.verticalCenter: parent.verticalCenter
-                    Repeater { model: 3; Rectangle { required property int index; readonly property real f: ln.on ? Math.max(0, Math.min(1, ly.part * 3 - index)) : 0; width: ln.on ? 12 : 6; height: width; radius: Theme.r(width / 2); color: ln.on ? Theme.mix(Theme.a(Theme.text, .22), Theme.link, f) : Theme.a(Theme.text, .22); scale: ln.on && f > 0 && f < 1 ? 1.2 : 1; Behavior on scale { NumberAnimation { duration: 200 } } } } }
+                    Repeater { model: 3; Rectangle { required property int index; readonly property real f: ln.on ? Math.max(0, Math.min(1, ly.part * 3 - index)) : 0; width: ln.on ? 12 : 6; height: width; radius: Theme.r(width / 2); color: ln.on ? Theme.mix(Theme.a(Theme.text, .22), Theme.link, f) : Theme.a(Theme.text, .22); scale: ln.on && f > 0 && f < 1 ? 1.2 : 1; Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 200 } } } } }
                 HoverHandler { id: lh; enabled: ly.sync && !ln.gap; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: ly.sync; onTapped: { if (!ly.dk || !ly.dk.len) return; ly.free = false; ly.dk.seek(Math.max(0, Math.min(.999, (ln.modelData[0] + ly.shift) / ly.dk.len))); if (!ly.dk.playing) ly.dk.toggle() } }
             }

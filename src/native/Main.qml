@@ -9,6 +9,8 @@ Window {
     property bool locked: App.info.pin
     readonly property bool foreground: backend.shown && visibility !== Window.Minimized && visibility !== Window.Hidden
     onForegroundChanged: App.foreground = foreground
+    readonly property bool animationActive: foreground && active
+    onAnimationActiveChanged: App.visualActive = animationActive
     readonly property bool screenReady: locked ? pinScreen.status === Loader.Ready
                                               : pages.status === Loader.Ready && (!setup.active || setup.status === Loader.Ready)
     title: "Music L.F."
@@ -79,7 +81,26 @@ Window {
         id: undo
         property var u: null
         property real rest: 1
-        function offer(x) { u = x; rest = 1; run.restart(); toast.opacity = 0 }
+        property real expires: 0
+        property real lifetime: 10000
+        function syncProgress() {
+            run.stop()
+            if (!u) return
+            const left = Math.max(0, expires-Date.now())
+            if (left <= 0) { u = null; return }
+            rest = left/lifetime
+            if (Theme.motion) { run.from = rest; run.duration = left; run.start() }
+        }
+        function offer(x) {
+            u = x; lifetime = Math.max(1, Number(x.sec || 10)*1000)
+            expires = Date.now()+lifetime
+            expiry.interval = Math.round(lifetime); expiry.restart()
+            syncProgress(); toast.opacity = 0
+        }
+        onUChanged: if (!u) { run.stop(); expiry.stop() }
+        readonly property bool motion: Theme.motion
+        onMotionChanged: if (u) syncProgress()
+        Timer { id: expiry; onTriggered: undo.u = null }
         function back() { const id = u.id; run.stop(); u = null; App.freeFiles(); App.call("un", {op: "do", id: id}, () => App.refresh()) }
         z: 59; visible: opacity > 0; opacity: u && !root.locked ? 1 : 0; anchors.horizontalCenter: parent.horizontalCenter; y: root.height - height - (u ? 26 : 12)
         Behavior on opacity { NumberAnimation { duration: Theme.motion ? 170 : 0 } } Behavior on y { NumberAnimation { duration: Theme.motion ? 200 : 0; easing.type: Easing.OutCubic } }
@@ -90,7 +111,7 @@ Window {
             Btn { anchors.verticalCenter: parent.verticalCenter; kind: "acc"; icon: "undo"; text: "Скасувати"; implicitHeight: 34; tip: "Ctrl+Z"; onClicked: undo.back() }
             Btn { anchors.verticalCenter: parent.verticalCenter; width: 30; kind: "ghost"; icon: "close"; onClicked: { run.stop(); undo.u = null } } }
         Rectangle { anchors.bottom: parent.bottom; height: 3; width: parent.width * undo.rest; color: Theme.accent }
-        NumberAnimation { id: run; target: undo; property: "rest"; from: 1; to: 0; duration: undo.u ? undo.u.sec * 1000 : 10000; onFinished: undo.u = null }
+        NumberAnimation { id: run; target: undo; property: "rest"; to: 0; duration: 10000 }
     }
     Shortcut { sequence: "Ctrl+Z"; enabled: !!undo.u && !(root.activeFocusItem && root.activeFocusItem.cursorPosition !== undefined); onActivated: undo.back() }
 
@@ -150,5 +171,5 @@ Window {
     Shortcut { sequence: "Alt+Left"; onActivated: App.back() }
     Shortcut { sequence: "F11"; onActivated: root.visibility = root.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
     Shortcut { sequence: "Escape"; enabled: root.visibility === Window.FullScreen; onActivated: root.visibility = Window.Windowed }
-    Component.onCompleted: { const p = App.info.memory ? App.pref("page", App.info.start) : App.info.start; App.page = App.info.pages.some(x => x.key === p) ? p : App.info.pages[0].key }
+    Component.onCompleted: { App.visualActive = animationActive; const p = App.info.memory ? App.pref("page", App.info.start) : App.info.start; App.page = App.info.pages.some(x => x.key === p) ? p : App.info.pages[0].key }
 }

@@ -167,7 +167,7 @@ Rectangle {
             Repeater {
                 model: [["send", "У Telegram", "tg", Theme.nightAccent2, Theme.ink(Theme.nightAccent2), "queue", "Уже відкладено в Telegram — вийдуть самі, навіть без комп'ютера"], ["done", "Опубліковано", "total", Theme.nightAccent, Theme.ink(Theme.nightAccent), "history", "Усього вийшло в канал"], ["batch", "У черзі", "queue", Theme.paper, Theme.ink(Theme.paper), "queue", "Чекають у черзі програми"]]
                 Row { required property var modelData; spacing: 1.6 * u
-                    Rectangle { width: 5.2 * u; height: width; radius: Theme.r(1 * u); color: modelData[3]; scale: kh.hovered ? 1.05 : 1; Behavior on scale { NumberAnimation { duration: 120 } }
+                    Rectangle { width: 5.2 * u; height: width; radius: Theme.r(1 * u); color: modelData[3]; scale: kh.hovered ? 1.05 : 1; Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 120 } }
                         Icon { anchors.centerIn: parent; name: modelData[0]; size: 2.4 * u; color: modelData[4]; weight: 1.8 } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: .2 * u
                         T { text: modelData[1]; color: dim; font.pixelSize: 1.35 * u } T { text: s ? App.num(s[modelData[2]]) : "—"; font.pixelSize: 1.95 * u; font.weight: 600 } }

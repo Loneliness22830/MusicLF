@@ -18,8 +18,8 @@ Item {
     property bool flatMap: App.pref("globe_flat", false)
     readonly property bool flat: flatMap && lz < .02      // наближаємо завжди кулю: на ній форми країн не розтягнуті
     property bool day: App.pref("globe_day", false)
-    property bool still: !Theme.motion
-    readonly property bool decorMotion: !still && !Theme.eco
+    property bool still: !Theme.motionEnabled
+    readonly property bool decorMotion: Theme.motion && !still && !Theme.eco
     property real lon: 21
     property real lat: 28
     property var pin: App.pref("globe_home", [30.5, 50.4])
@@ -28,7 +28,19 @@ Item {
     property real musicMix: 0
     property var musicBands: Array(24).fill(0)
     function resetMusic() { musicMix=0; musicBands=Array(24).fill(0) }
-    onMusicPlayingChanged: if (g.still || g.flat || Theme.lite || g.zoom >= 1.8) resetMusic()
+    onMusicPlayingChanged: if (!App.visualActive || g.still || g.flat || Theme.lite || g.zoom >= 1.8) resetMusic()
+    readonly property bool visualRunning: animationClock.running
+    Connections {
+        target: App
+        function onVisualActiveChanged() {
+            if (!App.visualActive) {
+                g.vx = 0; g.hold = null; g.resetMusic()
+                if (zoomer.running) zoomer.complete()
+                if (fly.running) fly.complete()
+                if (swap.running) swap.complete()
+            }
+        }
+    }
     property real part: 0                    // скільки лишилось до поста: 1 — увесь проміжок, 0 — час настав
     property bool alive: false               // чи є наступний пост
     property real burst: -99                 // коли (за t) вийшов останній пост — спалах
@@ -94,7 +106,7 @@ Item {
         property real uDet: g.detail ? det * Math.max(0, Math.min(1, (g.zoom - 1.3) / 1.1)) : 0
         property color uLine: Theme.nightAccent
         property real uR: g.radius
-        property real uT: g.decorMotion ? g.t : 0
+        property real uT: g.t
         property real uDay: g.day ? 1 : 0
         property real uFlat: g.flat ? 1 : 0
         property real uReady: 0
@@ -108,7 +120,9 @@ Item {
         property vector2d uC: Qt.vector2d(g.cx, height - g.cy)
         property vector2d uRot: Qt.vector2d(g.lon * g.rad, g.lat * g.rad)
         fragmentShader: "globe.frag.qsb"
-        layer.enabled: visible && g.renderScale < 1; layer.smooth: true
+        // When unfocused, cache even the full-resolution static planet. UI clocks
+        // can tick without rerunning the expensive globe shader every frame.
+        layer.enabled: visible && (g.renderScale < 1 || !App.visualActive); layer.smooth: true
         layer.textureSize: Qt.size(Math.round(width * Screen.devicePixelRatio * g.renderScale), Math.round(height * Screen.devicePixelRatio * g.renderScale))
         NumberAnimation on uReady { running: map.status === Image.Ready; from: 0; to: 1; duration: Theme.motion ? 900 : 1; easing.type: Easing.InOutQuad }
     }
@@ -124,9 +138,10 @@ Item {
                 GradientStop { position: 1; color: Theme.mix(Theme.globeA, Theme.night, .42) } }
             PathAngleArc { centerX: g.cx; centerY: g.cy; radiusX: g.radius; radiusY: g.radius; startAngle: 0; sweepAngle: 360 } }
     }
-    SequentialAnimation { id: swap; ScriptAction { script: fx.opacity = 0 } NumberAnimation { target: fx; property: "opacity"; to: 1; duration: 320 } }
+    SequentialAnimation { id: swap; ScriptAction { script: fx.opacity = 0 } NumberAnimation { target: fx; property: "opacity"; to: 1; duration: Theme.motion ? 320 : 0 } }
 
     Timer {
+        id: animationClock
         // 30 кадрів на секунду вистачає; коли вікно сховане чи згорнуте — не малюємо взагалі
         property real last: 0
         property real idle: 0
@@ -134,7 +149,7 @@ Item {
         property int n: 0
         property int lag: -1
         interval: g.zoom > 2 && !drag.pressed && g.vx === 0 ? 140 : Theme.highDetail ? 33 : Theme.eco ? 60 : (g.musicPlaying || drag.pressed || g.vx !== 0) ? 42 : 83; repeat: true      // зблизька рухаються лише вогники
-        running: App.foreground && g.visible && (g.decorMotion || g.musicPlaying || g.musicMix > .002 || g.vx !== 0) && map.status === Image.Ready
+        running: App.visualActive && g.visible && (g.decorMotion || g.musicPlaying || g.musicMix > .002 || g.vx !== 0) && map.status === Image.Ready
         onRunningChanged: { last = 0; sum = 0; n = 0 }
         onTriggered: {
             const now = Date.now(), dt = last ? Math.min(100, now - last) : 33
@@ -167,9 +182,9 @@ Item {
     // домашня точка: звідси канал розсилає музику
     Item {
         x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 && g.zoom < 2 ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 250 } }
         readonly property real s: g.base * .15
-        readonly property real k: g.decorMotion ? g.t % 3.2 / 3.2 : 0
+        readonly property real k: g.t % 3.2 / 3.2
         Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.nightAccent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
         Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.nightAccent, .26) }
         Rectangle { anchors.centerIn: parent; width: parent.s * .62; height: width; radius: width / 2; color: Theme.nightAccent

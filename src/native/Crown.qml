@@ -19,9 +19,9 @@ Item {
         property variant tWave: img
         property real uSize: width
         property real uR: c.g.radius
-        property real uT: c.g.decorMotion?c.g.t:0
+        property real uT: c.g.t
         property real uPart: c.g.part
-        property real uHit: c.g.decorMotion?Math.min(99,c.g.t-c.g.burst):99
+        property real uHit: Math.min(99,c.g.t-c.g.burst)
         property real uGrow: Math.max(c.grow,c.g.musicMix)
         property real uMusic: c.g.musicMix
         property vector4d uB0: c.band4(0)

@@ -26,7 +26,7 @@ Item {
     Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 58; opacity: hov.hovered || !mp.playing ? 1 : 0
         gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, .8) } }
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 150 } }
         Txt { x: 12; y: 30; text: App.dur(mp.position / 1000) + " / " + App.dur(mp.duration / 1000); color: "#fff"; font.pixelSize: 12 }
         Icon { anchors { right: parent.right; rightMargin: 12 } y: 29; name: ao.muted ? "mute" : "volume"; size: 18; color: "#fff"; TapHandler { onTapped: ao.muted = !ao.muted } }
         Rectangle {
