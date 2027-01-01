@@ -20,13 +20,14 @@ Window {
         anchors { fill: parent; leftMargin: Theme.navLeft; topMargin: Theme.navTop }
         active: !root.locked && backend.shown      // вікно сховане в трей — сторінка не тримається в пам'яті
         source: App.ready[App.page] || "Soon.qml"
-        opacity: 0
-        onLoaded: { opacity = 0; y0.y = 10; show.restart() }
-        transform: Translate { id: y0 }
-        ParallelAnimation {
-            id: show
-            NumberAnimation { target: pages; property: "opacity"; to: 1; duration: Theme.motion ? 220 : 0; easing.type: Easing.OutCubic }
-            NumberAnimation { target: y0; property: "y"; to: 0; duration: Theme.motion ? 260 : 0; easing.type: Easing.OutCubic }
+        property int lastTab: -1
+        transform: pageMotion.offset
+        Reveal { id: pageMotion; panel: pages; ms: 205 }
+        onLoaded: {
+            const tab = App.info.pages.findIndex(p => p.key === App.page)
+            const direction = lastTab < 0 ? 0 : Math.sign(tab - lastTab)
+            pageMotion.play(direction * 15, direction ? 0 : 9)
+            lastTab = tab
         }
     }
 
@@ -99,8 +100,8 @@ Window {
         width: Math.min(msg.implicitWidth + 36, root.width * .7); height: msg.height + 24; radius: Theme.r(11); border.width: Theme.invert ? 1 : 0; border.color: Theme.dark ? Theme.edge : "#0a0a0a"
         color: kind === "error" ? Theme.danger : kind === "warn" ? Theme.warn : Theme.text
         opacity: 0; visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 180 } }
-        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 165 } }
+        Behavior on y { enabled: Theme.motion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         Txt { id: msg; anchors.centerIn: parent; width: Math.min(implicitWidth, root.width * .7 - 36); wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13; font.weight: 500
               color: toast.kind === "error" ? "#fff" : toast.kind === "warn" ? "#0a0a0a" : Theme.bg }
         Timer { id: off; onTriggered: toast.opacity = 0 }

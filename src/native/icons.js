@@ -12,7 +12,7 @@ const I = {
   history: '<rect x="3.500" y="4" width="17" height="4.800" rx="1.300"/><path d="M5 8.800V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.800M10 13h4"/>',
   settings: '<path d="M4 7h9.500M18.500 7H20M4 17h1.500M10.500 17H20"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
   power: '<path d="M12 3.500v8M7.300 6.300a8 8 0 1 0 9.400 0"/>',
-  back: '<path d="M20 12H4m6-6-6 6 6 6"/>', chevron: '<path d="m5 9 7 7 7-7"/>', left: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>',
+  erase: '<path d="M9 5h12v14H9l-6-7zM12 9l6 6m0-6-6 6"/>', back: '<path d="M20 12H4m6-6-6 6 6 6"/>', chevron: '<path d="m5 9 7 7 7-7"/>', left: '<path d="m15 5-7 7 7 7"/>', right: '<path d="m9 5 7 7-7 7"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', out: '<path d="M7 17 17 7M9 7h8v8"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.600 5.600 7 7m10 10 1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>',
   cube: '<path d="m12 3 8 4.500v9L12 21l-8-4.500v-9L12 3Zm0 9 8-4.500M12 12v9m0-9L4 7.500"/>', map: '<path d="m12 4 9 5-9 5-9-5 9-5Zm-9 10 9 5 9-5"/>',

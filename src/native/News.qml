@@ -12,6 +12,7 @@ Rectangle {
     MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = true }
     Item {
         anchors.centerIn: parent; width: Math.min(560, parent.width - 60); height: col.height + 48
+        scale: Theme.motion ? .975 + .025*nw.opacity : 1
         Card { anchors.fill: parent; radius: Theme.r(18); from: Theme.pop }
         Column { id: col; x: 28; y: 24; width: parent.width - 56; spacing: 13
             Txt { text: "Що нового"; font.pixelSize: Theme.px(26, 22); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; bottomPadding: 3 }

@@ -116,11 +116,10 @@ Item {
                             PathRectangle { x: 1; y: 1; width: zone.width - 2; height: zone.height - 2; radius: Theme.r(13) } } }
                     HoverHandler { id: zh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.pickFiles("media") }
-                    Column { id: zoneHint; visible: !n.some; anchors.centerIn: parent; spacing: 7
+                    Column { id: zoneHint; visible: !n.some; width: Math.max(1, zone.width - 32); anchors.centerIn: parent; spacing: 7
                         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 46; height: 46; radius: Theme.r(13); color: Theme.a(Theme.accent, .2); Icon { anchors.centerIn: parent; name: zone.hot ? "down" : "plus"; size: 22; color: Theme.link } }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: zone.hot ? "Відпускай" : "Перетягни сюди відео й пісні або клацни, щоб обрати"; font.weight: 600 }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; width: Theme.pulse ? zone.width - 32 : implicitWidth
-                            wrapMode: Theme.pulse ? Text.WordWrap : Text.NoWrap; horizontalAlignment: Theme.pulse ? Text.AlignHCenter : Text.AlignLeft
+                        Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; text: zone.hot ? "Відпускай" : "Перетягни сюди відео й пісні або клацни, щоб обрати"; font.weight: 600 }
+                        Txt { width: parent.width; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
                             text: "mp4 і mp3 можна разом. Програма бере копії, твої файли лишаються на місці"; font.pixelSize: 13; color: Theme.muted } }
                     Row { visible: n.some; anchors.centerIn: parent; spacing: 10
                         Icon { name: zone.hot ? "down" : "plus"; size: 17; color: Theme.link; anchors.verticalCenter: parent.verticalCenter }

@@ -26,6 +26,7 @@ Rectangle {
     }
     function insert(t) { const k = ed.cursorPosition, before = ed.text.slice(0, k); ed.insert(k, (before && !/\s$/.test(before) ? " " : "") + t); ed.forceActiveFocus(); edited(ed.text) }
     width: parent ? parent.width : 0; height: Math.max(least, Math.min(most, ed.contentHeight + 22)); radius: Theme.r(10)
+    Behavior on border.color { enabled: Theme.motion; ColorAnimation { duration: 125 } }
     color: Theme.field; border.width: ed.activeFocus ? 1.5 : 1; border.color: ed.activeFocus ? Theme.accent : Theme.line
     Flickable {
         id: f

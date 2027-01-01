@@ -12,8 +12,8 @@ Item {
     Rectangle {
         width: 38; height: 22; radius: Theme.r(11); anchors.verticalCenter: parent.verticalCenter
         color: w.on ? Theme.accent : Theme.invert ? Theme.card : Theme.a(Theme.text, Theme.dark ? .2 : .3); border.width: w.activeFocus ? 2 : Theme.invert ? 1 : 0; border.color: w.activeFocus ? Theme.link : Theme.edge
-        Behavior on color { ColorAnimation { duration: 130 } }
-        Rectangle { y: 3; x: w.on ? 19 : 3; width: 16; height: 16; radius: Theme.r(8); color: w.on ? Theme.on : Theme.invert ? Theme.text : "#ffffff"; Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } } }
+        Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 130 } }
+        Rectangle { y: 3; x: w.on ? 19 : 3; width: 16; height: 16; radius: Theme.r(8); color: w.on ? Theme.on : Theme.invert ? Theme.text : "#ffffff"; Behavior on x { enabled: Theme.motion; NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } }
     }
     Txt { id: lb; x: 48; height: parent.height; text: w.text; font.pixelSize: 13; elide: Text.ElideNone }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: w.toggled(!w.on) }

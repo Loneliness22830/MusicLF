@@ -28,15 +28,17 @@ Rectangle {
                 readonly property color pickInk: seg.dusk ? Theme.ink(Theme.nightAccent) : Theme.pickInk
                 Rectangle { visible: Theme.invert && parent.index > 0; width: 1; height: parent.height; color: seg.border.color }
                 PulseLight { visible: parent.on && !seg.dusk; hot: hov.hovered }
-                Behavior on color { enabled: !Theme.pulse || Theme.motion; ColorAnimation { duration: 130 } }
+                Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 130 } }
                 Row {
                     id: inner
+                    scale: hit.pressed ? .94 : 1
+                    Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 105; easing.type: Easing.OutQuad } }
                     anchors.centerIn: parent; spacing: 7
                     Icon { visible: !!modelData.icon; name: modelData.icon || ""; size: 15; color: on ? pickInk : hov.hovered ? seg.ink : seg.soft; anchors.verticalCenter: parent.verticalCenter }
                     Txt { visible: !!modelData.t; text: modelData.t || ""; font.family: Theme.label; font.weight: Theme.lw; font.pixelSize: Theme.px(14, 13); font.letterSpacing: Theme.ls; font.capitalization: Theme.lcaps; font.wordSpacing: Theme.ws; color: on ? pickInk : hov.hovered ? seg.ink : seg.soft; elide: Text.ElideNone }
                 }
                 HoverHandler { id: hov; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: seg.picked(modelData.k) }
+                TapHandler { id: hit; onTapped: seg.picked(modelData.k) }
                 Tip { text: modelData.tip || ""; shown: hov.hovered }
             }
         }

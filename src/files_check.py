@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # <список>
-RELEASE = "2027-01-01a"
+RELEASE = "2027-01-01b"
 FILES = {
     "account": "820f02a205", "ads": "3944b0d50e", "adstudio": "f19f80779a", "applog": "fdcbf28162",
     "appsettings": "fa8341be56", "archive": "6ac31f8ee9", "audiofix": "3ab104f052", "audiopolish": "92faaf2fc7",
@@ -30,7 +30,7 @@ FILES = {
     "tgrun": "9491ffb386", "tgview": "259e37ba73", "theme": "5676a5ad35", "todaystudio": "14c28011c7",
     "trash": "b585223a2b", "ui": "798e2bed87", "undo": "ca93f6b6d2", "updater": "f5fa372e2f",
     "vacation": "9f209d8c77", "videosound": "15869d6ac6", "videotools": "598694e90d", "weekly": "b7cb0092cf",
-    "whatsnew": "63b1a259d5",
+    "whatsnew": "3375a9a82f",
 }
 # </список>
 

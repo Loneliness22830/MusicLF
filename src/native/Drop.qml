@@ -24,10 +24,14 @@ Rectangle {
         const p = mapToItem(null, 0, 0), h = Math.min(items.length * 34 + 12, 380)
         pop.height = h; pop.x = Math.max(8, Math.min(p.x, root.width - pop.width - 10)); pop.y = p.y + height + h + 14 > root.height && p.y > h + 14 ? p.y - h - 6 : p.y + height + 6
         open = !open
+        if (open) menuMotion.play(0, pop.y > p.y ? -5 : 5)
     }
     Icon { visible: !!d.icon; x: d.plain ? 7 : 12; anchors.verticalCenter: parent.verticalCenter; name: d.icon; size: d.plain ? 18 : 15; color: d.plain && !dh.hovered ? Theme.muted : Theme.text2 }
     Txt { id: lab; visible: !d.plain; x: d.icon ? 35 : 12; height: parent.height; width: parent.width - x - 28; text: d.text || (d.cur ? d.cur.t : "—"); font.family: Theme.label; font.weight: Theme.lw; font.pixelSize: Theme.px(14, 13); font.letterSpacing: Theme.ls; font.capitalization: Theme.lcaps; font.wordSpacing: Theme.ws }
-    Icon { visible: !d.plain; anchors { right: parent.right; rightMargin: 11; verticalCenter: parent.verticalCenter } name: "chevron"; size: 11; color: Theme.muted; weight: 2.2 }
+    Icon { visible: !d.plain; anchors { right: parent.right; rightMargin: 11; verticalCenter: parent.verticalCenter } name: "chevron"; size: 11; color: Theme.muted; weight: 2.2
+        rotation: d.open ? 180 : 0
+        Behavior on rotation { enabled: Theme.motion; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    }
     HoverHandler { id: dh }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: d.show() }
     Tip { text: d.tip; shown: dh.hovered && !d.open }
@@ -36,6 +40,8 @@ Rectangle {
         MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: d.open = false; onWheel: d.open = false }
         Rectangle {
             id: pop
+            transform: menuMotion.offset
+            Reveal { id: menuMotion; panel: pop; ms: 130 }
             width: Math.max(d.menuWidth, d.width, 190); radius: Theme.r(12); color: Theme.pop; border.color: Theme.line2
             MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = false }
             ListView {

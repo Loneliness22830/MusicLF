@@ -48,9 +48,15 @@ Item {
                 width: nav.wide || on ? tx.implicitWidth + 26 + (nav.wide ? 0 : 24) : 40; height: nav.height
                 Rectangle { visible: !nav.lines; anchors.centerIn: parent; width: parent.width; height: 32; radius: 16
                     color: tab.on ? Theme.railOn : th.hovered ? Theme.railHot : "transparent"; border.width: 1; border.color: tab.on ? Theme.a(Theme.accent, .8) : Theme.railHair
-                    Behavior on color { ColorAnimation { duration: 130 } } }
-                Rectangle { visible: nav.lines && tab.on; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 9 } width: parent.width - 24; height: 2; radius: 1; color: Theme.accent }
-                Icon { visible: !nav.wide; x: tab.on ? 12 : 10; anchors.verticalCenter: parent.verticalCenter; name: tab.modelData.key; size: 20; color: tab.on ? Theme.railOnInk : th.hovered ? Theme.railInk : Theme.railInk2 }
+                    Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 130 } } }
+                Rectangle {
+                    visible: nav.lines; scale: tab.on ? 1 : 0
+                    Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 165; easing.type: Easing.OutCubic } }
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 9 } width: parent.width - 24; height: 2; radius: 1; color: Theme.accent }
+                Icon {
+                    visible: !nav.wide; scale: tab.on || th.hovered ? 1.08 : 1
+                    Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    x: tab.on ? 12 : 10; anchors.verticalCenter: parent.verticalCenter; name: tab.modelData.key; size: 20; color: tab.on ? Theme.railOnInk : th.hovered ? Theme.railInk : Theme.railInk2 }
                 Txt { id: tx; visible: nav.wide || tab.on; x: nav.wide ? 13 : 38; height: parent.height; text: tab.modelData.name; font.pixelSize: 13; font.family: Theme.label; font.weight: Theme.lw; elide: Text.ElideNone
                       color: tab.on ? Theme.railOnInk : th.hovered ? Theme.railInk : nav.lines ? Theme.railDim : Theme.railInk2 }
                 Rectangle { visible: tab.bad; x: parent.width - 11; y: 15; width: 7; height: 7; radius: 4; color: tab.modelData.key === "settings" ? Theme.accent2 : Theme.bad }

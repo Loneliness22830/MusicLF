@@ -51,11 +51,13 @@ Item {
         changedOnly = true
     }
     function open(id) {
+        const reveal = sec !== id || listing
         cancelSearch()
         sec = id
         App.setPref("s_sec", id)
         fl.cancelFlick()
         fl.contentY = 0
+        if (reveal) sectionMotion.play(0, 7)
     }
     function openStatus(status) {
         // У відповіді _health кілька різних перевірок мають спільний старий розділ.
@@ -261,6 +263,8 @@ Item {
             }
             Flickable {
                 id: fl
+                transform: sectionMotion.offset
+                Reveal { id: sectionMotion; panel: fl; ms: 165 }
                 visible: !w.listing
                 y: pane.topSpace + (tabs.visible ? tabs.height + 14 : 0)
                 width: parent.width

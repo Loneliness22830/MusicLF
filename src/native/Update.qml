@@ -19,6 +19,7 @@ Rectangle {
 
     Item {
         visible: !!w.s; anchors.centerIn: parent; width: Math.min(580, parent.width - 60); height: col.height + 52
+        scale: Theme.motion ? .975 + .025*w.opacity : 1
         Card { anchors.fill: parent; radius: Theme.r(18); from: Theme.pop }
         Column { id: col; x: 28; y: 26; width: parent.width - 56; spacing: 18
             Row { spacing: 15

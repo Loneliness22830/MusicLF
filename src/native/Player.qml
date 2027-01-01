@@ -65,11 +65,13 @@ Item {
 
     component Round: Rectangle { id: rb; property string icon; property bool big: false; property bool on: false; property string tip; property string mark; signal clicked()
         width: big ? 60 : 40; height: width; radius: Theme.r(width / 2); color: big ? (rh.hovered ? Qt.lighter(Theme.accent, 1.14) : Theme.accent) : rh.hovered ? Theme.fill : "transparent"
+        scale: hit.pressed ? .92 : rh.hovered ? 1.055 : 1
+        Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 125; easing.type: Easing.OutCubic } }
         PulseLight { visible: rb.big; hot: rh.hovered }
         Icon { anchors.centerIn: parent; name: rb.icon; size: rb.big ? 28 : 20; color: rb.big ? Theme.on : rb.on ? Theme.link : rh.hovered ? Theme.text : Theme.muted }
         Txt { visible: !!rb.mark; x: parent.width - 14; y: 3; text: rb.mark; font.pixelSize: 10; font.weight: 700; color: Theme.link }
         Rectangle { visible: rb.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 4; height: 4; radius: Theme.r(2); color: Theme.link }
-        HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
+        HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { id: hit; onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
     Head {
         visible: !p.big
@@ -159,7 +161,7 @@ Item {
                 Icon { visible: !p.picking && !r.on && rh.hovered; x: 14; anchors.verticalCenter: parent.verticalCenter; name: "play"; size: 17 }
                 Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: Theme.r(1.5); color: Theme.pulse ? Theme.accent2 : Theme.link; anchors.verticalCenter: parent.verticalCenter
                     height: Theme.pulse ? [8, 15, 11][index] : 5
-                    SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing && (!Theme.pulse || Theme.motion); loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
+                    SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing && Theme.motion; loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
                 Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; songTitle: r.modelData.t || ""; anchors.fill: parent; radius: Theme.r(8); source: r.modelData.c }
                     Rectangle { visible: p.picking && rh.hovered; anchors.fill: parent; color: "#99000000"; Icon { anchors.centerIn: parent; name: r.on && !!p.dk && p.dk.playing ? "pause" : "play"; size: 18; color: "white" } } }
                 Column { x: 98; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 98 - rt.width - 14

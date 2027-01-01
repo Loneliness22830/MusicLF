@@ -26,7 +26,9 @@ Rectangle {
          : inv ? Theme.text : hot ? Theme.mix(Theme.btn, Theme.text, .1) : Theme.btn
     border.width: activeFocus ? 2 : kind === "ghost" ? 0 : 1
     border.color: activeFocus ? Theme.link : kind === "redfill" ? Theme.danger : kind === "red" ? (Theme.invert ? Theme.badInk : Theme.a(Theme.badInk, .45)) : kind === "acc" ? (Theme.invert && !Theme.dark ? Theme.edge : "transparent") : Theme.btnEdge
-    Behavior on color { enabled: !Theme.invert && (!Theme.pulse || Theme.motion); ColorAnimation { duration: 110 } }
+    // Рухається вміст, зона натискання лишається на місці.
+    Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 120 } }
+    Behavior on color { enabled: Theme.motion && !Theme.invert; ColorAnimation { duration: 110 } }
     Loader { anchors.fill: parent; z: -1; active: Theme.deco === "glow" && !Theme.lite && b.kind === "acc" && b.enabled && b.visible; sourceComponent: RectangularShadow { radius: b.radius; blur: 14; color: Theme.a(Theme.accent, .45) } }
     PulseLight { visible: b.kind === "acc" && b.enabled; anchors.margins: b.activeFocus ? 2 : 0; hot: b.hot }
     activeFocusOnTab: true
@@ -36,6 +38,8 @@ Rectangle {
     Accessible.name: text || tip
     Row {
         id: row
+        scale: area.pressed ? .94 : b.hot && !b.text ? 1.09 : 1
+        Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: area.pressed ? 65 : 135; easing.type: Easing.OutCubic } }
         anchors.centerIn: parent; spacing: 7
         Icon { visible: !!b.icon; name: b.icon; color: b.ink; size: 16; weight: Theme.invert ? 2 : 1.7; anchors.verticalCenter: parent.verticalCenter }
         Txt { visible: !!b.text; text: b.text; color: b.ink; font.family: Theme.label; font.weight: Theme.lw; font.pixelSize: Theme.px(14, 13); font.letterSpacing: Theme.ls; font.capitalization: Theme.lcaps; font.wordSpacing: Theme.ws; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideNone }

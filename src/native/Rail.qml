@@ -83,8 +83,10 @@ Item {
                             }
                         }
                         readonly property color hue: on ? Theme.railOnInk : Theme.railInk
-                        Behavior on color { ColorAnimation { duration: 110 } }
+                        Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 110 } }
                         Icon { id: ic; readonly property real y0: (rail.tileH - 38) / 2; x: rail.mid - parent.x - 11; y: rail.tiles ? y0 + 8 * panel.k : (parent.height - height) / 2; name: modelData.key; size: 22
+                            scale: parent.on ? 1.08 : itemh.hovered ? 1.05 : 1
+                            Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 185; easing.type: Easing.OutBack } }
                             color: rail.tiles && parent.on ? Theme.accent : parent.on ? Theme.railOnInk : itemh.hovered || Theme.invert ? Theme.railInk : Theme.ico }
                         Txt { visible: rail.tiles && opacity > .02; opacity: 1 - panel.k * 2; y: ic.y0 + 24; x: 1; width: rail.w0 - 22; horizontalAlignment: Text.AlignHCenter; text: modelData.name; font.pixelSize: 11; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; elide: Text.ElideNone; color: parent.hue }
                         Rectangle { visible: parent.bad; x: ic.x + 14; y: 9; width: 8; height: 8; radius: Theme.r(4); color: Theme.bad; border.width: Theme.invert ? 1.5 : 0; border.color: Theme.side }

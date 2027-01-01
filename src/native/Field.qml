@@ -11,6 +11,7 @@ Rectangle {
     signal accepted()
     signal edited(string text)
     implicitWidth: 200; implicitHeight: 32; radius: Theme.r(9)
+    Behavior on border.color { enabled: Theme.motion; ColorAnimation { duration: 125 } }
     color: Theme.field
     border.width: input.activeFocus ? 2 : 1
     border.color: input.activeFocus ? Theme.link : Theme.invert ? Theme.edge : Theme.line
