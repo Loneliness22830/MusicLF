@@ -22,7 +22,7 @@ const titles = {
 
 // Картки з окремим віджетом мають custom, звичайні впізнаємо за ключем поля.
 const move = {
-    cover: "covers", covergal: "covers", inbox_auto: "storage", ui_scale: "display", lite_mode: "display",
+    cover: "covers", covergal: "covers", inbox_auto: "storage", ui_scale: "display", lite_mode: "display", performance_profile: "display",
     trash: "trash", cloud: "backup", backup: "backup", move: "backup", pin: "security",
     selfcheck: "check", update: "update", confirm_on: "publish"
 }
@@ -38,7 +38,7 @@ const names = {
     paused: "Швидкі налаштування", health: "Стан програми", sunday_plan: "Планування тижня",
     min_gap: "Ліміти й повтори", hour_check: "Перевірка й повторні спроби",
     notifytest: "Сповіщення від бота", chat: "Команди бота", pair: "Власники й глядачі",
-    start_page: "Стартова сторінка й меню", lite_mode: "Продуктивність і рух", autostart: "Запуск із Windows",
+    start_page: "Стартова сторінка й меню", lite_mode: "Продуктивність і рух", performance_profile: "Продуктивність і рух", autostart: "Запуск із Windows",
     selfcheck: "Перевірка системи", backup: "Копіювання й відновлення", ffmpeg: "Стиснення відео"
 }
 const aliases = {

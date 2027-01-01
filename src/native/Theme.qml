@@ -12,6 +12,10 @@ QtObject {
     readonly property bool dark: c.mode === "dark"
     readonly property bool motion: c.motion
     readonly property bool lite: c.lite
+    readonly property string performance: c.performance || "balanced"
+    readonly property bool eco: performance === "eco"
+    readonly property bool highDetail: performance === "high"
+    readonly property int visualInterval: highDetail ? 16 : eco ? 50 : 33
     // ---- кольори ----
     readonly property color bg: c.bg
     readonly property color side: c.side             // меню

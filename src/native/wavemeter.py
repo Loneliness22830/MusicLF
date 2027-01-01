@@ -111,9 +111,13 @@ class WaveMeter(QObject):
     def _receive(self, buffer):
         if not self.enabled:
             return
+        now = time.monotonic()
+        # Decoders can deliver many tiny frames. Visuals need at most 30 samples/s.
+        if self.at and now - self.at < 1 / 30:
+            return
         try:
             self.last = audio_features(buffer)
-            self.at = time.monotonic()
+            self.at = now
             self.count += 1
         except (TypeError, ValueError, BufferError, OverflowError):
             # Bad / unfamiliar decoder buffer: idle visual, never disrupt playback.

@@ -16,8 +16,8 @@ Item {
     property real now: Date.now()
     function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }) }
     Component.onCompleted: load()
-    Timer { interval: 15000; running: backend.shown; repeat: true; triggeredOnStart: true; onTriggered: nav.load() }
-    Timer { interval: 1000; running: backend.shown && nav.lines; repeat: true; onTriggered: nav.now = Date.now() }
+    Timer { interval: 15000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: nav.load() }
+    Timer { interval: 1000; running: App.foreground && nav.lines; repeat: true; onTriggered: nav.now = Date.now() }
     Connections { target: App; function onPageChanged() { nav.load(); nav.sys = false } function onRefresh() { nav.load() } }
 
     Rectangle { id: bar; anchors.fill: parent; color: Theme.side; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.railHair } MouseArea { anchors.fill: parent; hoverEnabled: true } }

@@ -86,7 +86,7 @@ Item {
     onFindChanged: if (s) fill()
     Component.onCompleted: act("state")
     Component.onDestruction: flush()
-    Timer { id: poll; interval: 30000; onTriggered: w.act("state") }
+    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } w.act("state") } }
     Timer { id: soon; interval: 250; onTriggered: w.check() }
     Timer { id: save; interval: 600; onTriggered: App.call("as", {op: "draft", form: w.f}) }
     Connections { target: backend; function onFilesPicked(json) { w.photo({paths: JSON.parse(json)}) } }

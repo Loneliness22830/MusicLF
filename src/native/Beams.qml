@@ -9,7 +9,7 @@ Item {
     readonly property real each: .9          // як часто вирушає новий промінь, с
     readonly property real since: g.t - g.burst
     function rad(p) { return Qt.vector2d(p[0] * g.rad, p[1] * g.rad) }
-    Repeater { model: b.cities.length
+    Repeater { model: Theme.highDetail ? b.cities.length : 11
         ShaderEffect {
             required property int index
             anchors.fill: parent; visible: uP > 0 && uP < 2.8
@@ -21,7 +21,7 @@ Item {
             property vector2d uC: Qt.vector2d(b.g.cx, b.g.cy)
             property vector2d uRot: Qt.vector2d(b.g.lon * b.g.rad, b.g.lat * b.g.rad)
             property vector2d uA: b.rad(b.g.pin)
-            property vector2d uB: b.rad(b.cities[index])
+            property vector2d uB: b.rad(b.cities[Theme.highDetail ? index : index * 2])
             property color uAcc: Theme.nightAccent
             mesh: GridMesh { resolution: Qt.size(64, 1) }
             vertexShader: "arc.vert.qsb"; fragmentShader: "arc.frag.qsb"

@@ -45,7 +45,7 @@ Item {
     property real stamp: 0
     readonly property real pos: dk ? dk.pos : 0
     onPosChanged: { base = pos; stamp = Date.now(); if (!tick.running) seek(false) }
-    Timer { id: tick; interval: 50; repeat: true; running: ly.visible && backend.shown && ly.sync && !!ly.dk && ly.dk.playing; triggeredOnStart: true; onTriggered: ly.seek(false) }
+    Timer { id: tick; interval: 50; repeat: true; running: ly.visible && App.foreground && ly.sync && !!ly.dk && ly.dk.playing; triggeredOnStart: true; onTriggered: ly.seek(false) }
     function seek(jump) {
         now = base + (tick.running ? Math.min(.4, (Date.now() - stamp) / 1000) : 0) - shift + .12
         if (!sync) return

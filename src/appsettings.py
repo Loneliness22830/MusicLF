@@ -104,6 +104,7 @@ DEFAULTS = {
     "own_accent": False,  # свій колір акценту замість кольору стилю (вікно на ПК)
     "tg_own_accent": False,  # у стилі Telegram — свій колір замість фірмового синього  # стиль: telegram — як Telegram Desktop, future — «Майбутнє», classic — як раніше
     "ui_motion": True,  # анімації інтерфейсу: поява, наведення, пульсація статусів
+    "performance_profile": "balanced",  # high / balanced / eco (visual effects only)
     "lite_mode": False,  # легкий режим для слабких ПК: без скла й анімацій
     "neon_c1": "#ff2bd6",  # неонова стрічка: колір на початку
     "neon_c2": "#22d3ee",  # і в кінці
@@ -397,6 +398,9 @@ def sanitize(raw):
                 s[key] = max(lo, min(hi, int(float(v))))
             except (TypeError, ValueError):
                 pass
+        elif key == "performance_profile":
+            if v in ("balanced", "eco", "high"):
+                s[key] = v
         elif key == "q_view":
             if v in ("tg", "cards", "list", "week"):
                 s[key] = v

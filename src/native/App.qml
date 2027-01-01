@@ -5,6 +5,8 @@ import QtQuick
 QtObject {
     id: app
     property var waiting: ({})
+    property bool foreground: backend.shown
+    onForegroundChanged: if (foreground) refresh()
     property int seq: 0
     property string page: ""
     property var hist: []
@@ -36,7 +38,7 @@ QtObject {
     readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1})
     readonly property var whole: ({td: "week", qs: "items", hs: "items", fv: "videos", bs: "videos", pl: "items", sb: "up", ss: "schema"})   // ознака повного стану
     property var retry: ({})
-    property Timer retryT: Timer { interval: 1200; onTriggered: { const q = Object.values(app.retry); app.retry = ({}); q.forEach(x => { if (x.visit === app.visit) app.call(x.service, x.data, x.fn) }) } }
+    property Timer retryT: Timer { interval: 1200; onTriggered: { const q = Object.values(app.retry); app.retry = ({}); q.forEach(x => { if (app.foreground && x.visit === app.visit) app.call(x.service, x.data, x.fn) }) } }
 
     function call(service, data, done) {
         const d = data || {}, json = JSON.stringify(d), key = service + json, w = {fn: done || null, visit: visit, service: service, data: d, key: key, more: []}
@@ -55,9 +57,15 @@ QtObject {
         if (r.ok === false && r.msg) toast(r.msg, "error")
         if (!w) return
         if (flying[w.key] === w) delete flying[w.key]
-        if (whole[w.service] && r[whole[w.service]] !== undefined && r.ok !== false) kept[w.service + (r.src || "")] = {t: Date.now(), json: json}
+        if (foreground && whole[w.service] && r[whole[w.service]] !== undefined && r.ok !== false && json.length <= 750000) {
+            const cacheKey = w.service + (r.src || "")
+            kept[cacheKey] = {t: Date.now(), json: json}
+            const keys=Object.keys(kept).sort((a,b)=>kept[b].t-kept[a].t)
+            let size=0
+            for(const k of keys) { size+=kept[k].json.length; if(size>1500000) delete kept[k] }
+        }
         for (const x of [w].concat(w.more)) {
-            if (r.cw && x.fn && (x.data.op === "state" || x.data.op === "post") && x.visit === visit) { retry[x.key] = x; if (!retryT.running) retryT.start() }      // щось іще готується (обкладинки) — допитуємо
+            if (foreground && r.cw && x.fn && (x.data.op === "state" || x.data.op === "post") && x.visit === visit) { retry[x.key] = x; if (!retryT.running) retryT.start() }      // щось іще готується (обкладинки) — допитуємо
             if (x.fn) try { x.fn(r) } catch (e) { if (x.visit === visit) throw e }                               // вкладку вже закрито
         }
     }
@@ -71,7 +79,7 @@ QtObject {
         }
         call(service, Object.assign({op: "state"}, extra || {}), take)
     }
-    property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.visit++ } } }      // у треї пам'ять не займаємо
+    property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.retry = ({}); app.retryT.stop(); app.visit++ } } }      // у треї пам'ять не займаємо
     function pref(k, d) { const v = backend.pref(k); return v === "" ? d : JSON.parse(v) }
     function setPref(k, v) { backend.setPref(k, JSON.stringify(v)) }
     function go(k) {

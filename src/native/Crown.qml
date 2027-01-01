@@ -19,9 +19,9 @@ Item {
         property variant tWave: img
         property real uSize: width
         property real uR: c.g.radius
-        property real uT: c.g.still?0:c.g.t
+        property real uT: c.g.decorMotion?c.g.t:0
         property real uPart: c.g.part
-        property real uHit: c.g.still?99:Math.min(99,c.g.t-c.g.burst)
+        property real uHit: c.g.decorMotion?Math.min(99,c.g.t-c.g.burst):99
         property real uGrow: Math.max(c.grow,c.g.musicMix)
         property real uMusic: c.g.musicMix
         property vector4d uB0: c.band4(0)
@@ -58,7 +58,7 @@ Item {
         onVisibleChanged: if(visible)requestPaint()
         onPaint: {
             const p=getContext("2d");p.reset()
-            const N=120, tau=2*Math.PI, cx=width/2,cy=height/2
+            const N=Theme.eco?48:Theme.highDetail?120:80, tau=2*Math.PI, cx=width/2,cy=height/2
             p.lineCap="round"; p.lineWidth=Math.max(1.5,radius*.011)
             for(let i=0;i<N;i++){
                 const a=(i+.5)*tau/N,q=(1-Math.abs(2*((i+.5)/N*2%1)-1))*23

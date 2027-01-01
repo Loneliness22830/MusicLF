@@ -15,7 +15,7 @@ Loader {
         objectName: "pulseWaveSurface"
         readonly property bool bright: wave.preview || Theme.dark
         readonly property bool hollow: wave.hollow
-        readonly property bool listening: wave.reactive && Theme.motion && !Theme.lite && backend.shown
+        readonly property bool listening: wave.reactive && Theme.motion && !Theme.lite && App.foreground
         readonly property bool animating: listening && wave.playing
         readonly property bool gpu: listening && !hollow && GraphicsInfo.api !== GraphicsInfo.Software && gpuWave.status !== ShaderEffect.Error
         property real amp: 0
@@ -34,12 +34,8 @@ Loader {
         onGpuChanged: if (!gpu) canvas.requestPaint()
         onAnimatingChanged: if (animating) sampleClock = 1
         function smooth(a,b,dt) { return a+(b-a)*(1-Math.exp(-dt/(b>a?.055:.220))) }
-        // Vsync-driven elapsed time, not a fixed-step 25 Hz timer. Sample sound
-        // at ~30 Hz, interpolate every frame. Two independent phases have no wrap jump.
-        FrameAnimation {
-            running: surface.animating && wave.visible
-            onTriggered: {
-                const dt=Math.max(.001,Math.min(.05,frameTime || .0167))
+        // Elapsed-time interpolation in all profiles. Two independent phases have no wrap jump.
+        function step(dt) {
                 surface.sampleClock += dt
                 if(surface.sampleClock >= .03) { surface.target=backend.waveLevels(); surface.sampleClock=0 }
                 const v=surface.target
@@ -58,7 +54,18 @@ Loader {
                 surface.phase=(surface.phase+dt*speed)%(Math.PI*2)
                 surface.phase2=(surface.phase2+dt*(speed*1.42+surface.high))%(Math.PI*2)
                 if(!surface.gpu) canvas.requestPaint()
-            }
+        }
+        FrameAnimation {
+            running: surface.animating && wave.visible && Theme.highDetail
+            onTriggered: surface.step(Math.max(.001,Math.min(.05,frameTime || .0167)))
+        }
+        Timer {
+            interval: Theme.visualInterval
+            repeat: true
+            running: surface.animating && wave.visible && !Theme.highDetail
+            property real last: 0
+            onRunningChanged: last=0
+            onTriggered: { const now=Date.now(); surface.step(last?Math.max(.001,Math.min(.10,(now-last)/1000)):interval/1000); last=now }
         }
         ShaderEffect {
             id: gpuWave
@@ -108,7 +115,7 @@ Loader {
                 ramp.addColorStop(.83,bright?"#37edff":"#008aee")
                 ramp.addColorStop(1,"#001accff")
                 c.strokeStyle=ramp
-                const live=surface.listening, strands=width<200?7:live?10:20, steps=live?72:160
+                const live=surface.listening, strands=width<200?7:live?(Theme.eco?6:Theme.highDetail?10:8):20, steps=live?(Theme.eco?40:Theme.highDetail?72:56):160
                 const energy=live?.23+.50*surface.amp+.27*surface.bass:1
                 const ab=(hollow?1.18:live?.43:.36)*energy
                 // Precompute phase and envelope once per x instead of every strand.

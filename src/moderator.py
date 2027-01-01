@@ -37,6 +37,7 @@ PROFANITY = "Слово зі списку образ / лайки"
 PAIR = {"code": "", "expires": 0., "scope": None}
 REVIEW = {"pending", "warning_failed", "mute_failed", "warning_sending", "mute_sending"}
 PRIVATE_RATES = {}
+PRIVATE_PENDING = {}  # one pending action per paired administrator, never written to disk
 URL = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/|discord\.gg/)[^\s<>]+", re.I)
 SPECIAL = {"https://t.me/lonelinessmusictiktok", "https://t.me/ad_wmusicua", RULES.lower()}
 ADMIN = {"creator", "administrator"}
@@ -84,6 +85,26 @@ def store():
     d.setdefault("strikes", {})
     if not isinstance(d["strikes"], dict):
         raise ValueError("Неправильний формат попереджень.")
+    if "sanctions" not in d:
+        # Migrate retained histories from earlier releases, including active bans and mutes.
+        d["sanctions"] = {}
+        for e in d["events"]:
+            uid, status = e.get("uid"), e.get("status")
+            if not uid or not e.get("bot_id") or not e.get("chat_id"):
+                continue
+            c = {"bot_id": e["bot_id"], "chat_id": e["chat_id"]}
+            key = _strike_key(c, uid)
+            if status in ("muted", "auto_muted", "banned"):
+                try:
+                    until = int(datetime.fromisoformat(e.get("action_at") or e["when"]).timestamp()) + int(e.get("mute_minutes", 0))*60
+                except (ValueError, TypeError, KeyError):
+                    until = 0
+                d["sanctions"][key] = {"uid": str(uid), "name": e["user"], "kind": "ban" if status == "banned" else "mute",
+                                       "until": 0 if status == "banned" else until}
+            elif status in ("unbanned", "unmuted"):
+                d["sanctions"].pop(key, None)
+    if not isinstance(d["sanctions"], dict):
+        raise ValueError("Неправильний формат санкцій.")
     return d
 
 
@@ -253,7 +274,7 @@ def _command(text, username, private=False):
         return "rules"
     if private:
         return {"статус": "status", "журнал": "journal", "попередження": "warnings",
-                "налаштування": "settings", "меню": "help", "допомога": "help"}.get(t, "")
+                "налаштування": "settings", "меню": "help", "допомога": "help", "команди": "help", "мути": "muted", "бани": "bans"}.get(t, "")
     return ""
 
 
@@ -282,7 +303,20 @@ def _strike_rows(c, d):
                   key=lambda x: (x["count"], x.get("last", "")), reverse=True)
 
 
-def _auto_warning(c, d, event, filt):
+def _sanction_set(c, d, uid, name, kind, until=0):
+    d.setdefault("sanctions", {})[_strike_key(c, uid)] = {"uid": str(uid), "name": name, "kind": kind, "until": until}
+
+
+def _sanction_rows(c, d):
+    prefix = _key(c) + ":"
+    now = time.time()
+    return sorted([v for k, v in d.get("sanctions", {}).items()
+                   if k.startswith(prefix) and isinstance(v, dict)
+                   and (v.get("kind") == "ban" or not v.get("until") or v.get("until", 0) > now)],
+                  key=lambda r: (r["kind"], r.get("until", 0)))
+
+
+def _auto_warning(c, d, event, filt, manual=False):
     """One distinct recent violation = one warning. Reserve before sending, then persist results."""
     uid = event["uid"]
     try:
@@ -302,17 +336,19 @@ def _auto_warning(c, d, event, filt):
     _step(event, "Надсилання автопопередження", True, "Запит розпочато")
     _save_store(d)
     try:
+        reply = {"reply_parameters": {"message_id": event["message_id"], "allow_sending_without_reply": False}} if event.get("message_id") else {}
+        prefix = f"{event['user']} · " if not event.get("message_id") else ""
+        reason = "Дотримуйся правил спілкування." if manual else "Будь ласка, без лайки в коментарях."
         api(c["token"], "sendMessage", chat_id=c["chat_id"],
-            text=f"⚠️ Попередження {count}/{STRIKE_LIMIT}. Будь ласка, без лайки в коментарях. "
+            text=f"⚠️ {prefix}Попередження {count}/{STRIKE_LIMIT}. {reason} "
                  f"Після {STRIKE_LIMIT} попереджень — обмеження на {c['mute_minutes']} хв.",
-            reply_parameters={"message_id": event["message_id"], "allow_sending_without_reply": False},
-            link_preview_options={"is_disabled": True})
+            link_preview_options={"is_disabled": True}, **reply)
     except Exception as ex:
         event.update(status="warning_failed", action_at=_now())
         _step(event, "Автопопередження", False, _error(ex))
         _save_store(d)
         return
-    event.update(status="auto_warned", action_at=_now(), warning_count=count)
+    event.update(status="warned" if manual else "auto_warned", action_at=_now(), warning_count=count)
     d["strikes"][key] = {"count": count, "name": event["user"], "last": _now()}
     _step(event, "Автопопередження", True, f"{count}/{STRIKE_LIMIT}")
     ST["sent"] = _now()
@@ -326,9 +362,9 @@ def _auto_warning(c, d, event, filt):
         # Fresh role check: a user may have become admin between the warning and mute.
         if filt.is_admin(c, uid, fresh=True):
             raise ValueError("Учасник тепер адміністратор.")
+        until = int(time.time()) + c["mute_minutes"] * 60
         api(c["token"], "restrictChatMember", chat_id=c["chat_id"], user_id=uid,
-            permissions={"can_send_messages": False},
-            until_date=int(time.time()) + c["mute_minutes"] * 60)
+            permissions={"can_send_messages": False}, until_date=until)
     except Exception as ex:
         event.update(status="mute_failed", action_at=_now())
         _step(event, "Автоматичний мут", False,
@@ -336,18 +372,170 @@ def _auto_warning(c, d, event, filt):
         # Do not reset the strikes if the API failed: user sees 3/3 and can resolve the permissions.
     else:
         event.update(status="auto_muted", action_at=_now())
+        _sanction_set(c, d, uid, event["user"], "mute", until)
         _step(event, "Автоматичний мут", True, f"{c['mute_minutes']} хв; лічильник скинуто")
         d["strikes"].pop(key, None)
     _save_store(d)
 
 
-def _dm(c, m, text, keyboard=False):
+# Telegram applies the group's default permissions after a restriction is lifted.
+# All permission flags must be true to remove a per-user restriction.
+UNRESTRICT = dict.fromkeys(("can_send_messages", "can_send_audios", "can_send_documents",
+    "can_send_photos", "can_send_videos", "can_send_video_notes", "can_send_voice_notes",
+    "can_send_polls", "can_send_other_messages", "can_add_web_page_previews",
+    "can_change_info", "can_invite_users", "can_pin_messages", "can_manage_topics"), True)
+USER_ACTIONS = {"user_warn": "Попередити", "user_unwarn": "Зняти одне попередження",
+                "clear_strike": "Скинути всі попередження", "user_mute": "Замутити",
+                "user_unmute": "Зняти мут / індивідуальні обмеження",
+                "user_ban": "Заблокувати", "user_unban": "Розблокувати"}
+
+
+def _uid(value):
+    if isinstance(value, bool) or not re.fullmatch(r"[1-9][0-9]{0,15}", str(value or "")):
+        raise ValueError("Вкажи числовий Telegram ID учасника.")
+    n = int(value)
+    if n >= (1 << 52):
+        raise ValueError("Некоректний Telegram ID.")
+    return n
+
+
+def _resolve(c, d, value):
+    value = str(value or "").strip()
+    if value.startswith("@"):
+        names = {int(e["uid"]) for e in d["events"] if e.get("uid") and
+                 (e.get("bot_id"), e.get("chat_id")) == _scope(c) and
+                 e.get("user", "").casefold() == value.casefold()}
+        if len(names) != 1:
+            raise ValueError("Нік не знайдено однозначно в журналі. Вкажи числовий ID.")
+        uid = _uid(str(names.pop()))
+        info = _user_info(c,d,uid)
+        if info["name"].casefold() != value.casefold():
+            raise ValueError("Нік змінився. Перевір користувача за числовим ID.")
+        return uid
+    return _uid(value)
+
+
+def _user_info(c, d, uid):
+    if not c.get("token") or not c.get("chat_id"):
+        raise ValueError("Спочатку підключи бота.")
+    member = api(c["token"], "getChatMember", chat_id=c["chat_id"], user_id=uid)
+    if not isinstance(member, dict) or member.get("status") not in (ADMIN | {"member","restricted","left","kicked"}):
+        raise ValueError("Telegram не повернув статус учасника.")
+    user = member.get("user") or {}
+    if user and user.get("id") != uid:
+        raise ValueError("Telegram повернув іншого учасника.")
+    entry = d["strikes"].get(_strike_key(c, uid), {})
+    previous = next((e["user"] for e in reversed(d["events"]) if e.get("uid") == uid and
+                     (e.get("bot_id"), e.get("chat_id")) == _scope(c)), str(uid))
+    name = _user_name(user) if user else entry.get("name", previous)
+    return {"uid": str(uid), "name": name, "status": member["status"], "admin": member["status"] in ADMIN,
+            "bot": bool(user.get("is_bot")) or uid == c.get("bot_id"), "count": int(entry.get("count", 0)),
+            "until": int(member.get("until_date") or 0),
+            "muted": member["status"] == "restricted" and not member.get("can_send_messages", False),
+            "restricted": member["status"] == "restricted", "banned": member["status"] == "kicked"}
+
+
+def _sync_sanction(c,d,info):
+    uid=int(info["uid"])
+    key=_strike_key(c,uid)
+    before=d["sanctions"].get(key)
+    if info["banned"]:
+        _sanction_set(c,d,uid,info["name"],"ban")
+    elif info["restricted"]:
+        _sanction_set(c,d,uid,info["name"],"mute",info["until"])
+    else:
+        d["sanctions"].pop(key,None)
+    if before != d["sanctions"].get(key):
+        _save_store(d)
+
+
+def _member_action(c, d, op, uid, minutes=None, source="app", actor=None):
+    info = _user_info(c, d, uid)
+    if info["admin"] or info["bot"]:
+        raise ValueError("Адміністраторів та ботів не можна санкціонувати.")
+    if actor:
+        rights = api(c["token"], "getChatMember", chat_id=c["chat_id"], user_id=actor)
+        if rights.get("status") != "creator" and not (rights.get("status") == "administrator" and rights.get("can_restrict_members")):
+            raise ValueError("Твій акаунт не має права обмежувати учасників.")
+    key = _strike_key(c, uid)
+    name = info["name"]
+    if op in ("clear_strike", "user_unwarn"):
+        n = info["count"]
+        if not n:
+            raise ValueError("Активних попереджень немає.")
+        remain = 0 if op == "clear_strike" else n-1
+        if remain:
+            d["strikes"][key]["count"] = remain
+        else:
+            d["strikes"].pop(key, None)
+        _audit(c,d,"strike_reset",f"Попередження: {n} → {remain}",name,uid,source=source)
+    elif op == "user_warn":
+        if info["status"] not in ("member", "restricted"):
+            raise ValueError("Користувач не є учасником чату.")
+        e = _audit(c,d,"pending","Ручне попередження",name,uid,source=source)
+        _auto_warning(c,d,e,FILTER,manual=True)
+        if e["status"] not in ("warned","auto_muted"):
+            raise ValueError("Попередження або автоматичний мут не виконано. Дивись журнал.")
+    else:
+        rights = api(c["token"], "getChatMember", chat_id=c["chat_id"], user_id=c["bot_id"])
+        if rights.get("status") != "creator" and not (rights.get("status") == "administrator" and rights.get("can_restrict_members")):
+            raise ValueError("Бот не має права обмежувати учасників.")
+        if op == "user_mute":
+            if info["status"] not in ("member", "restricted"):
+                raise ValueError("Користувач не є учасником чату.")
+            minutes = c["mute_minutes"] if minutes is None else int(minutes)
+            if not 1 <= minutes <= 1440:
+                raise ValueError("Мут: від 1 до 1440 хвилин.")
+            until = int(time.time()) + minutes*60
+            api(c["token"],"restrictChatMember",chat_id=c["chat_id"],user_id=uid,
+                permissions={"can_send_messages":False},until_date=until)
+            _sanction_set(c,d,uid,name,"mute",until)
+            d["strikes"].pop(key,None)
+            _audit(c,d,"muted",f"Мут на {minutes} хв; лічильник скинуто",name,uid,source=source)
+        elif op == "user_unmute":
+            if not info["restricted"]:
+                raise ValueError("У Telegram зараз немає індивідуальних обмежень цього учасника.")
+            api(c["token"],"restrictChatMember",chat_id=c["chat_id"],user_id=uid,
+                permissions=UNRESTRICT,use_independent_chat_permissions=True)
+            d["sanctions"].pop(key,None)
+            _audit(c,d,"unmuted","Індивідуальні обмеження знято; загальні правила чату діють",name,uid,source=source)
+        elif op == "user_ban":
+            if info["banned"]:
+                raise ValueError("Цей користувач уже заблокований.")
+            api(c["token"],"banChatMember",chat_id=c["chat_id"],user_id=uid)
+            _sanction_set(c,d,uid,name,"ban")
+            _audit(c,d,"banned","Користувача заблоковано",name,uid,source=source)
+        elif op == "user_unban":
+            if not info["banned"]:
+                raise ValueError("У Telegram зараз немає бану для цього користувача.")
+            api(c["token"],"unbanChatMember",chat_id=c["chat_id"],user_id=uid,only_if_banned=True)
+            d["sanctions"].pop(key,None)
+            _audit(c,d,"unbanned","Бан знято; користувач може приєднатися знову",name,uid,source=source)
+        else:
+            raise ValueError("Невідома дія.")
+    _save_store(d)
+
+
+def _action_label(op, info, minutes=None):
+    label = f"{USER_ACTIONS[op]}: {info['name']} (ID {info['uid']})"
+    if op == "user_mute": label += f" на {minutes} хв; попередження скинуться"
+    if op == "user_warn": label += "; 3-тє попередження призводить до муту"
+    if op == "user_ban": label += "; Telegram може видалити попередні повідомлення"
+    if op == "user_unban": label += "; учасник зможе приєднатися знову"
+    return label
+
+
+def _dm(c, m, text, keyboard=False, confirm=None):
     fields = {"chat_id": m["chat"]["id"], "text": text[:4000],
               "link_preview_options": {"is_disabled": True}}
-    if keyboard:
+    if confirm:
+        fields["reply_markup"] = {"keyboard": [[{"text": "/confirm " + confirm}, {"text": "/cancel"}]],
+                                  "resize_keyboard": True, "one_time_keyboard": True}
+    elif keyboard:
         fields["reply_markup"] = {"keyboard": [[{"text": "Статус"}, {"text": "Журнал"}],
                                                 [{"text": "Попередження"}, {"text": "Налаштування"}],
-                                                [{"text": "Правила чату"}, {"text": "Меню"}]],
+                                                [{"text": "Мути"}, {"text": "Бани"}],
+                                                [{"text": "Команди"}, {"text": "Правила чату"}, {"text": "Меню"}]],
                                   "resize_keyboard": True, "is_persistent": True}
     api(c["token"], "sendMessage", **fields)
     ST["sent"] = _now()
@@ -398,28 +586,83 @@ def _private(c, m, d, filt):
         return
     if not filt.is_admin(c, uid, fresh=True):
         # On a role change, persist revocation and require pairing again.
+        PRIVATE_PENDING.pop((_scope(c),uid),None)
         c["private_admins"].remove(uid)
         _save_config(c)
         _audit(c, d, "revoked", "Адміністративні права в чаті втрачено; приватний доступ відкликано", _user_name(user), uid, source="private")
         _save_store(d)
         _dm(c, m, "Доступ відкликано: ти більше не адміністратор чату.")
         return
+    # Never accept these administrative commands from public chat. Recheck actual
+    # administrator rights on every confirmation and consume the nonce before the API call.
+    pending_key = (_scope(c), uid)
+    if len(PRIVATE_PENDING) > 100:
+        PRIVATE_PENDING.clear()
+    if text.casefold() == "/cancel":
+        PRIVATE_PENDING.pop(pending_key, None)
+        _dm(c,m,"Дію скасовано.",keyboard=True)
+        return
+    confirm = re.fullmatch(r"/confirm ([A-Za-z0-9_-]{8,24})", text)
+    if confirm:
+        action = PRIVATE_PENDING.get(pending_key)
+        if not action or time.monotonic() >= action["expires"] or not hmac.compare_digest(action["nonce"],confirm.group(1)):
+            _dm(c,m,"Підтвердження недійсне або вже використане.",keyboard=True)
+            return
+        PRIVATE_PENDING.pop(pending_key,None)
+        try:
+            _member_action(c,d,action["op"],action["uid"],action["minutes"],source="private",actor=uid)
+            answer = "✅ " + action["label"] + " — виконано."
+        except Exception as ex:
+            detail = str(ex) if isinstance(ex,ValueError) else _error(ex)
+            _audit(c,d,"action_failed","Приватна дія: "+action["op"]+" · "+detail,action["name"],action["uid"],source="private")
+            _save_store(d)
+            answer = "⚠️ "+detail
+        _dm(c,m,answer,keyboard=True)
+        return
+    request = re.fullmatch(r"/(user|warn|unwarn|clearwarnings|mute|unmute|ban|unban)(?:@"+re.escape(c.get("username",""))+r")?\s+(\S+)(?:\s+(\d+))?",text,re.I)
+    if request:
+        command, target, duration = request.groups()
+        try:
+            target_id = _resolve(c,d,target)
+            info = _user_info(c,d,target_id)
+            if command.casefold() == "user":
+                if duration: raise ValueError("Формат: /user ID")
+                _sync_sanction(c,d,info)
+                _dm(c,m,f"{info['name']} · ID {info['uid']}\nСтатус Telegram: {info['status']}\nПопередження: {info['count']}/{STRIKE_LIMIT}\nМут: {'так' if info['muted'] else 'ні'}; бан: {'так' if info['banned'] else 'ні'}",keyboard=True)
+                return
+            op = "clear_strike" if command.casefold() == "clearwarnings" else "user_"+command.casefold()
+            if info["admin"] or info["bot"]: raise ValueError("Адміністраторів та ботів не можна санкціонувати.")
+            if duration and op != "user_mute": raise ValueError("Тривалість можна задати лише для /mute.")
+            minutes = int(duration) if duration else c["mute_minutes"]
+            if not 1 <= minutes <= 1440: raise ValueError("Мут: від 1 до 1440 хв.")
+            nonce=secrets.token_urlsafe(9)
+            label=_action_label(op,info,minutes)
+            PRIVATE_PENDING.pop(pending_key,None)
+            _dm(c,m,label+"?\nПідтвердь протягом 2 хвилин: /confirm "+nonce,confirm=nonce)
+            PRIVATE_PENDING[pending_key]={"nonce":nonce,"expires":time.monotonic()+120,"uid":target_id,"op":op,"minutes":minutes,"name":info["name"],"label":label}
+        except Exception as ex:
+            _dm(c,m,str(ex) if isinstance(ex,ValueError) else _error(ex),keyboard=True)
+        return
     cmd = _command(text, c.get("username", ""), private=True)
     if cmd in ("start", "help"):
-        answer = "🛡 Приватне меню Music L.F.\n/status — стан бота\n/journal — останні дії\n/warnings — активні попередження\n/settings — параметри\n/rules — правила"
+        answer = "🛡 Приватне меню Music L.F.\n/status — стан бота\n/journal — останні дії\n/warnings — активні попередження\n/settings — параметри\n/rules — правила\n/muted — активні мути (журнал)\n/bans — бани (журнал)\n/user ID — перевірити учасника\n/warn ID — попередження\n/unwarn ID — зняти одне\n/clearwarnings ID — скинути всі\n/mute ID [хв] — мут\n/unmute ID — зняти мут\n/ban ID — бан\n/unban ID — зняти бан\n/cancel — скасувати дію\nЗамість ID можна @нік із журналу. Усі санкції потребують підтвердження."
     elif cmd in ("status", "ping"):
         answer = f"🛡 {ST['state']}\nЧат: {c['chat_title']}\nОтримано: {ST['received']}\nНа розгляді: " + str(sum(e["status"] in REVIEW and (e.get("bot_id"),e["chat_id"]) == _scope(c) for e in d["events"]))
     elif cmd == "journal":
         labels = {"pending":"На розгляді","auto_warned":"Автопопередження","auto_muted":"Автомут",
                   "auto_deleted":"Автовидалення","deleted":"Видалено","warned":"Попереджено",
-                  "muted":"Мут","banned":"Заблоковано","unbanned":"Розблоковано","dismissed":"Пропущено",
+                  "muted":"Мут","unmuted":"Мут знято","strike_reset":"Попередження змінено","banned":"Заблоковано","unbanned":"Розблоковано","dismissed":"Пропущено",
                   "rules_sent":"Правила","ping_sent":"Перевірка","action_failed":"Помилка дії",
                   "mute_failed":"Помилка муту","warning_failed":"Помилка попередження"}
-        rows = [e for e in d["events"] if (e.get("bot_id"), e["chat_id"]) == _scope(c) and e.get("source") != "private"][-10:]
+        rows = [e for e in d["events"] if (e.get("bot_id"), e["chat_id"]) == _scope(c) and e.get("status") not in ("private_view","private_denied","paired")][-10:]
         answer = "Останні дії:\n" + ("\n".join(f"{e['when'][11:16]} · {e['user']} · {labels.get(e['status'], 'Дія')} · {e['reasons'][0]}" for e in reversed(rows)) if rows else "Журнал порожній.")
     elif cmd == "warnings":
         rows = _strike_rows(c, d)[:30]
-        answer = "Активні попередження:\n" + ("\n".join(f"{e['name']} — {e['count']}/{STRIKE_LIMIT}" for e in rows) if rows else "Немає.")
+        answer = "Активні попередження:\n" + ("\n".join(f"{e['name']} · ID {e['uid']} — {e['count']}/{STRIKE_LIMIT}" for e in rows) if rows else "Немає.")
+    elif cmd in ("muted","bans"):
+        kind = "mute" if cmd == "muted" else "ban"
+        rows = [r for r in _sanction_rows(c,d) if r["kind"] == kind][:30]
+        answer = ("Мути" if kind=="mute" else "Бани") + " у журналі (фактичний стан — /user ID):\n" + ("\n".join(f"{r['name']} · ID {r['uid']}" + ((f" · до {datetime.fromtimestamp(r['until']).strftime('%d.%m %H:%M')}" if r["until"] else " · без терміну") if kind=="mute" else "") for r in rows) if rows else "Немає.")
     elif cmd == "settings":
         answer = f"Автопопередження: {'увімкнені' if c['auto_warn'] else 'вимкнені'}\nПоріг: {STRIKE_LIMIT}\nМут: {c['mute_minutes']} хв\nАвтовидалення спаму: {'так' if c['auto'] else 'ні'}"
     elif cmd == "rules":
@@ -529,7 +772,7 @@ def _action(c, d, data):
     if op == "unban":
         if e["status"] != "banned":
             raise ValueError("Запис не містить блокування.")
-        api(c["token"], "unbanChatMember", chat_id=c["chat_id"], user_id=e["uid"], only_if_banned=True)
+        _member_action(c,d,"user_unban",e["uid"])
         e.update(status="unbanned", action_at=_now())
         _step(e, "Розблокування", True)
         _save_store(d)
@@ -551,18 +794,23 @@ def _action(c, d, data):
         api(c["token"], "deleteMessage", chat_id=c["chat_id"], message_id=e["message_id"])
         status = "deleted"
     elif op == "warn":
-        api(c["token"], "sendMessage", chat_id=c["chat_id"], text="⚠️ Попередження від модератора Music L.F. Будь ласка, дотримуйся правил спілкування.",
-            reply_parameters={"message_id": e["message_id"], "allow_sending_without_reply": False},
-            link_preview_options={"is_disabled": True})
-        status = "warned"
+        if e.get("warning_count") or e["status"] == "warning_sending":
+            raise ValueError("Цей запис уже отримав попередження або має невизначений статус. Перевір журнал.")
+        _auto_warning(c,d,e,FILTER,manual=True)
+        if e["status"] not in ("warned","auto_muted"):
+            raise ValueError("Попередження або автоматичний мут не виконано. Дивись журнал.")
+        return
     elif op == "mute":
+        until = int(time.time()) + c["mute_minutes"] * 60
         api(c["token"], "restrictChatMember", chat_id=c["chat_id"], user_id=e["uid"],
-            permissions={"can_send_messages": False}, until_date=int(time.time()) + c["mute_minutes"] * 60)
+            permissions={"can_send_messages": False}, until_date=until)
+        _sanction_set(c,d,e["uid"],e["user"],"mute",until)
         e["mute_minutes"] = c["mute_minutes"]
         d["strikes"].pop(_strike_key(c, e["uid"]), None)
         status = "muted"
     elif op == "ban":
         api(c["token"], "banChatMember", chat_id=c["chat_id"], user_id=e["uid"])
+        _sanction_set(c,d,e["uid"],e["user"],"ban")
         status = "banned"
     else:
         raise ValueError("Невідома санкція.")
@@ -575,7 +823,7 @@ def _public(c, d):
     rows = [e for e in reversed(d["events"]) if (e.get("bot_id"), e["chat_id"]) == _scope(c)]
     return {"ok": True, "configured": bool(c.get("token") and c.get("chat_id")),
             "enabled": c["enabled"], "auto": c["auto"], "auto_warn": c["auto_warn"],
-            "mute_minutes": c["mute_minutes"], "strikes": _strike_rows(c,d),
+            "mute_minutes": c["mute_minutes"], "strikes": _strike_rows(c,d), "sanctions": _sanction_rows(c,d),
             "private_count": len(c["private_admins"]),
             "pair_code": PAIR["code"] if PAIR["scope"] == _scope(c) and time.monotonic() < PAIR["expires"] else "",
             "pair_left": max(0, int(PAIR["expires"] - time.monotonic())) if PAIR["scope"] == _scope(c) else 0, "username": c.get("username", ""),
@@ -598,6 +846,7 @@ def handle(data):
                     raise ValueError("Підтвердь підключення окремого бота.")
                 token = str(data.get("token") or c.get("token") or "").strip()
                 details = _validate(token, data.get("group"))
+                PRIVATE_PENDING.clear()
                 if (details["bot_id"], details["chat_id"]) != _scope(c):
                     c["private_admins"] = []
                     PAIR.update(code="", expires=0., scope=None)
@@ -621,6 +870,7 @@ def handle(data):
             elif op == "disable":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь зупинку.")
+                PRIVATE_PENDING.clear()
                 c.update(enabled=False, auto=False)
                 _save_config(c)
                 _audit(c, d, "service_stopped", "Моніторинг зупинено")
@@ -659,21 +909,27 @@ def handle(data):
             elif op == "revoke":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь відкликання приватного доступу.")
+                PRIVATE_PENDING.clear()
                 c["private_admins"] = []
                 PAIR.update(code="", expires=0., scope=None)
                 _save_config(c)
                 _audit(c,d,"revoked","Усі приватні доступи відкликано")
                 _save_store(d)
-            elif op == "clear_strike":
+            elif op == "user_info":
+                uid = _resolve(c,d,data.get("uid"))
+                info = _user_info(c,d,uid)
+                _sync_sanction(c,d,info)
+                return dict(_public(c,d), user_info=info)
+            elif op in USER_ACTIONS:
                 if data.get("confirmed") is not True:
-                    raise ValueError("Підтвердь скидання попереджень.")
-                uid = int(data.get("uid"))
-                key = _strike_key(c, uid)
-                entry = d["strikes"].pop(key, None)
-                if not entry:
-                    raise ValueError("Активних попереджень немає.")
-                _audit(c,d,"strike_reset","Лічильник попереджень скинуто адміністратором",entry["name"],uid)
-                _save_store(d)
+                    raise ValueError("Потрібне підтвердження.")
+                uid = _resolve(c,d,data.get("uid"))
+                try:
+                    _member_action(c,d,op,uid,data.get("minutes"))
+                except Exception as ex:
+                    _audit(c,d,"action_failed","Дія з учасником не виконана: "+op+" · "+(str(ex) if isinstance(ex,ValueError) else _error(ex)),uid=uid)
+                    _save_store(d)
+                    raise
             elif op == "settings":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь налаштування.")

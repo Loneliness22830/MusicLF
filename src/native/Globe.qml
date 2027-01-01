@@ -19,6 +19,7 @@ Item {
     readonly property bool flat: flatMap && lz < .02      // наближаємо завжди кулю: на ній форми країн не розтягнуті
     property bool day: App.pref("globe_day", false)
     property bool still: !Theme.motion
+    readonly property bool decorMotion: !still && !Theme.eco
     property real lon: 21
     property real lat: 28
     property var pin: App.pref("globe_home", [30.5, 50.4])
@@ -31,9 +32,10 @@ Item {
     property real part: 0                    // скільки лишилось до поста: 1 — увесь проміжок, 0 — час настав
     property bool alive: false               // чи є наступний пост
     property real burst: -99                 // коли (за t) вийшов останній пост — спалах
-    function fire() { if (!still) burst = t }
+    function fire() { if (decorMotion) burst = t }
     property real vx: 0
     property real quality: 1
+    readonly property real renderScale: Math.min(quality, Theme.highDetail || zoom > 2 ? 1 : Theme.eco ? .50 : .72)
     property real t: 0
     property real pinX: 0
     property real pinY: 0
@@ -74,14 +76,14 @@ Item {
         return [norm(lon + Math.atan2(x, z1) / rad), Math.asin(Math.max(-1, Math.min(1, y1))) / rad]
     }
 
-    Image { id: map; source: "earth.png"; asynchronous: true; mipmap: true; visible: false; cache: false }
+    Image { id: map; source: "earth.png"; sourceSize: Theme.eco && !g.detail ? Qt.size(1024,512) : Qt.size(2048,1024); asynchronous: true; mipmap: true; visible: false; cache: false }
     // докладна карта регіону: лише поки роздивляємось, потім пам'ять звільняється
     readonly property bool detail: zoom > 1.25
-    Image { id: reg; source: g.detail ? "region.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
-    Image { id: lin; source: g.detail ? "borders.png" : ""; asynchronous: true; visible: false; cache: false }
+    Image { id: reg; source: g.detail && App.foreground ? "region.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
+    Image { id: lin; source: g.detail && App.foreground ? "borders.png" : ""; asynchronous: true; visible: false; cache: false }
     ShaderEffect {
         id: fx
-        anchors.fill: parent
+        anchors.fill: parent; visible: GraphicsInfo.api !== GraphicsInfo.Software && status !== ShaderEffect.Error
         property variant tMap: map
         property variant tReg: reg
         property variant tLin: lin
@@ -91,7 +93,7 @@ Item {
         property real uDet: g.detail ? det * Math.max(0, Math.min(1, (g.zoom - 1.3) / 1.1)) : 0
         property color uLine: Theme.nightAccent
         property real uR: g.radius
-        property real uT: g.still ? 0 : g.t
+        property real uT: g.decorMotion ? g.t : 0
         property real uDay: g.day ? 1 : 0
         property real uFlat: g.flat ? 1 : 0
         property real uReady: 0
@@ -104,8 +106,8 @@ Item {
         property vector2d uC: Qt.vector2d(g.cx, height - g.cy)
         property vector2d uRot: Qt.vector2d(g.lon * g.rad, g.lat * g.rad)
         fragmentShader: "globe.frag.qsb"
-        layer.enabled: g.quality < 1; layer.smooth: true
-        layer.textureSize: Qt.size(Math.round(width * Screen.devicePixelRatio * g.quality), Math.round(height * Screen.devicePixelRatio * g.quality))
+        layer.enabled: visible && g.renderScale < 1; layer.smooth: true
+        layer.textureSize: Qt.size(Math.round(width * Screen.devicePixelRatio * g.renderScale), Math.round(height * Screen.devicePixelRatio * g.renderScale))
         NumberAnimation on uReady { running: map.status === Image.Ready; from: 0; to: 1; duration: Theme.motion ? 900 : 1; easing.type: Easing.InOutQuad }
     }
     // відеокарта не прийняла шейдер — проста куля, щоб екран не був порожнім
@@ -125,14 +127,14 @@ Item {
         property real sum: 0
         property int n: 0
         property int lag: -1
-        interval: g.zoom > 2 && !drag.pressed && g.vx === 0 ? 100 : 33; repeat: true      // зблизька рухаються лише вогники
-        running: backend.shown && root.visibility !== Window.Minimized && (!g.still || g.vx !== 0) && map.status === Image.Ready
+        interval: g.zoom > 2 && !drag.pressed && g.vx === 0 ? 140 : Theme.highDetail ? 33 : Theme.eco ? 60 : (g.musicPlaying || drag.pressed || g.vx !== 0) ? 42 : 83; repeat: true      // зблизька рухаються лише вогники
+        running: App.foreground && g.visible && (g.decorMotion || g.musicPlaying || g.musicMix > .002 || g.vx !== 0) && map.status === Image.Ready
         onRunningChanged: { last = 0; sum = 0; n = 0 }
         onTriggered: {
             const now = Date.now(), dt = last ? Math.min(100, now - last) : 33
-            if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; if (g.zoom > 1.05) lag = -1; else lag = av > 62 ? lag + 1 : Math.min(lag, 0)
+            if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; if (g.zoom > 1.05) lag = -1; else lag = av > interval * 1.8 ? lag + 1 : Math.min(lag, 0)
                 if (lag >= 2 && !backend.keepQuality) { lag = 0; if (g.quality > .5) g.quality = Math.max(.5, g.quality * .78); else g.still = true } } }
-            last = now; g.t += dt / 1000
+            last = now; if (g.decorMotion) g.t += dt / 1000
             if (g.musicPlaying || g.musicMix > .002) {
                 const raw = g.musicPlaying ? backend.waveSpectrum() : Array(24).fill(0)
                 const out = []
@@ -148,20 +150,20 @@ Item {
             if (drag.pressed) { idle = now; return }
             if (Math.abs(g.vx) > .002 / g.zoom) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0
-                if (now - idle > 9000 && g.lz < .1 && !fly.running) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
+                if (g.decorMotion && now - idle > 9000 && g.lz < .1 && !fly.running) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
         }
     }
 
     Item { anchors.fill: parent; opacity: 1 - g.near; visible: opacity > .01
         Crown { g: g }
-        Beams { anchors.fill: parent; g: g; opacity: fx.uReady } }
+        Loader { anchors.fill: parent; active: !Theme.eco && !Theme.lite && GraphicsInfo.api !== GraphicsInfo.Software && g.near < .95; sourceComponent: Beams { g: g; opacity: fx.uReady } } }
 
     // домашня точка: звідси канал розсилає музику
     Item {
         x: g.pinX; y: g.pinY; opacity: g.pinSeen && fx.uReady > .5 && g.zoom < 2 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
         readonly property real s: g.base * .15
-        readonly property real k: g.still ? 0 : g.t % 3.2 / 3.2
+        readonly property real k: g.decorMotion ? g.t % 3.2 / 3.2 : 0
         Rectangle { anchors.centerIn: parent; width: parent.s * (1 + 1.1 * parent.k); height: width; radius: width / 2; color: "transparent"; border.color: Theme.a(Theme.mix(Theme.nightAccent, "#ffffff", .4), .8 * (1 - parent.k)); border.width: 1.5 }
         Rectangle { anchors.centerIn: parent; width: parent.s; height: width; radius: width / 2; color: Theme.a(Theme.nightAccent, .26) }
         Rectangle { anchors.centerIn: parent; width: parent.s * .62; height: width; radius: width / 2; color: Theme.nightAccent

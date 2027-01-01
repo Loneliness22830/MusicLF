@@ -5,7 +5,7 @@ Item {
     id: b
     property int mode: Theme.back
     Loader {
-        active: visible && Theme.pulse && !Theme.lite
+        active: visible && Theme.pulse && !Theme.lite && !Theme.eco
         width: parent.width; height: Math.min(490, parent.height)
         sourceComponent: Canvas {
             readonly property bool dark: Theme.dark
@@ -29,7 +29,7 @@ Item {
         }
     }
     ShaderEffect {
-        anchors.fill: parent; visible: b.mode > 0 && !Theme.lite && status !== ShaderEffect.Error
+        anchors.fill: parent; visible: b.mode > 0 && !Theme.lite && !Theme.eco && status !== ShaderEffect.Error
         property real uMode: b.mode
         property real uDark: Theme.dark ? 1 : 0
         property vector2d uRes: Qt.vector2d(width, height)

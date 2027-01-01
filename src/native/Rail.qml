@@ -19,7 +19,7 @@ Item {
     property var st: ({})
     function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }) }
     Component.onCompleted: load()
-    Timer { interval: 15000; running: backend.shown; repeat: true; triggeredOnStart: true; onTriggered: rail.load() }
+    Timer { interval: 15000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: rail.load() }
     Connections { target: App; function onPageChanged() { rail.load() } function onRefresh() { rail.load() } }
 
     Rectangle {

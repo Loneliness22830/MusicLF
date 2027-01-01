@@ -30,8 +30,8 @@ Item {
     }
     Component.onCompleted: App.open("td", null, r => { if (r.week !== undefined) take(r) })
     Connections { target: App; function onRefresh() { if (t.s && !t.s.job) t.act("state") } }
-    Timer { id: poll; interval: 20000; onTriggered: t.act("state") }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: { t.now = Date.now(); if (t.nx) { const d = Math.round((t.nx.ts - t.now - t.skew) / 1000); if (d === -3 || d === -20) t.act("state") } } }
+    Timer { id: poll; interval: 20000; onTriggered: { if (!App.foreground) { restart(); return } t.act("state") } }
+    Timer { interval: 1000; running: App.foreground; repeat: true; onTriggered: { t.now = Date.now(); if (t.nx) { const d = Math.round((t.nx.ts - t.now - t.skew) / 1000); if (d === -3 || d === -20) t.act("state") } } }
 
     component Panel: Item {
         id: pn

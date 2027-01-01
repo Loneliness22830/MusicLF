@@ -132,6 +132,19 @@ def run(folder):
         until(lambda:planet.property("musicMix")>.3)
         js("App.go('player')")
         until(lambda:js("App.deck.waveRunning"))
+        # Profiles retain actual decoded visualization; min/tray suspend only visual meter.
+        for profile in ("eco","high","balanced"):
+            appsettings.put(performance_profile=profile)
+            br.relook();app.processEvents()
+            assert js("Theme.performance")==profile
+            assert js("App.deck.waveRunning") and js("App.deck.playing")
+        win.hide();br.set_shown(False)
+        until(lambda:not js("App.deck.waveRunning"))
+        assert js("App.deck.playing") and not js("App.foreground")
+        assert br.waveLevels()==[0.,0.,0.,0.]
+        br.set_shown(True);win.show()
+        until(lambda:js("App.deck.waveRunning"))
+        assert js("App.deck.playing")
         appsettings.put(lite_mode=True)
         br.relook();app.processEvents()
         assert not js("App.deck.waveRunning")

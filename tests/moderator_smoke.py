@@ -26,6 +26,7 @@ def run(folder):
     import appsettings
     import bridge
     calls = []
+    member_state = {}
     channel, group, bot, member, admin = -1001111111111, -1002222222222, 321123321, 11, 12
     token = str(bot) + ":" + "A" * 35
     primary = "123456789:" + "B" * 35
@@ -47,7 +48,17 @@ def run(folder):
             assert kw["chat_id"] == group
             if kw["user_id"] in (bot, admin):
                 return {"status": "administrator", "can_delete_messages": True, "can_restrict_members": True}
-            return {"status": "member"}
+            return dict(member_state.get(kw["user_id"], {"status": "member"}), user={"id":kw["user_id"],"first_name":"Tester","username":"tester" if kw["user_id"]==member else "other"})
+        if method == "restrictChatMember":
+            uid=kw["user_id"]
+            if kw["permissions"].get("can_send_messages"):
+                assert all(kw["permissions"].values()) and kw["use_independent_chat_permissions"] is True
+                member_state[uid]={"status":"member"}
+            else: member_state[uid]={"status":"restricted","can_send_messages":False,"until_date":kw["until_date"]}
+        elif method == "banChatMember": member_state[kw["user_id"]]={"status":"kicked"}
+        elif method == "unbanChatMember":
+            assert kw["only_if_banned"] is True
+            member_state[kw["user_id"]]={"status":"left"}
         assert kw["chat_id"] == group or (method == "sendMessage" and kw["chat_id"] in (admin,member)), kw
         return True
     M.api = fake
@@ -154,6 +165,51 @@ def run(folder):
     assert calls[-1][1]["chat_id"]==admin and "Останні дії" in calls[-1][1]["text"]
     take(dm(35,admin,"/settings"))
     assert "25 хв" in calls[-1][1]["text"]
+    # Administrator private commands: no mutation until correct, unexpired one-use confirmation.
+    def tx(i,text): take(dm(i,admin,text))
+    def nonce():
+        return M.PRIVATE_PENDING[(M._scope(M.config()),admin)]["nonce"]
+    def sanctions():
+        return [x for x in calls if x[0] in ("restrictChatMember","banChatMember","unbanChatMember")]
+    before=len(sanctions())
+    tx(350,"/user "+str(member))
+    assert "restricted" in calls[-1][1]["text"]
+    tx(351,"/unmute "+str(member)); n=nonce()
+    assert len(sanctions())==before
+    tx(352,"/confirm wrongcode")
+    assert len(sanctions())==before
+    take(dm(353,member,"/confirm "+n));assert len(sanctions())==before
+    tx(354,"/confirm "+n);assert len(sanctions())==before+1
+    assert member_state[member]["status"]=="member"
+    tx(355,"/confirm "+n);assert len(sanctions())==before+1
+    tx(356,"/ban "+str(member)); n=nonce();tx(357,"/cancel");tx(358,"/confirm "+n)
+    assert len(sanctions())==before+1
+    tx(359,"/ban "+str(member));n=nonce();M.PRIVATE_PENDING[(M._scope(M.config()),admin)]["expires"]=0;tx(360,"/confirm "+n)
+    assert len(sanctions())==before+1
+    tx(361,"/mute "+str(member)+" 9");n=nonce();tx(362,"/confirm "+n)
+    assert 538 <= member_state[member]["until_date"]-time.time() <= 540
+    assert any(r["kind"]=="mute" for r in M.handle({})["sanctions"])
+    tx(363,"/ban "+str(member));n=nonce();tx(364,"/confirm "+n)
+    assert M.handle({"op":"user_info","uid":member})["user_info"]["banned"]
+    tx(365,"/unban "+str(member));n=nonce();tx(366,"/confirm "+n)
+    assert member_state[member]["status"]=="left"
+    member_state[member]={"status":"member"}
+    # App actions including warning decrement and reset; commands are scoped to linked chat.
+    assert not M.handle({"op":"user_warn","uid":member})["ok"]
+    assert M.handle({"op":"user_warn","uid":member,"confirmed":True})["strikes"][0]["count"]==1
+    assert M.handle({"op":"user_warn","uid":member,"confirmed":True})["strikes"][0]["count"]==2
+    tx(367,"/unwarn "+str(member));n=nonce();tx(368,"/confirm "+n)
+    assert M.handle({})["strikes"][0]["count"]==1
+    tx(369,"/clearwarnings "+str(member));n=nonce();tx(370,"/confirm "+n)
+    assert not M.handle({})["strikes"]
+    assert not M.handle({"op":"user_ban","uid":admin,"confirmed":True})["ok"]
+    assert M.handle({"op":"user_mute","uid":member,"minutes":4,"confirmed":True})["ok"]
+    assert M.handle({"op":"user_unmute","uid":member,"confirmed":True})["ok"]
+    assert M.handle({"op":"user_ban","uid":member,"confirmed":True})["ok"]
+    assert M.handle({"op":"user_unban","uid":member,"confirmed":True})["ok"]
+    member_state[member]={"status":"member"}
+    assert any(e["status"]=="unmuted" and e["source"]=="private" for e in M.handle({})["items"])
+    assert all(M._scope(M.config())==(e["bot_id"],e["chat_id"]) for e in M.handle({})["items"])
     assert M.handle({"op":"revoke","confirmed":True})["private_count"]==0
     before=len(calls);take(dm(36,admin,"/journal"));assert len(calls)==before
     # Failed mute retains the warning count and displays the failure rather than claiming success.
@@ -230,6 +286,24 @@ def run(folder):
         click("modDismiss");click("modConfirm")
         until(lambda:not page.property("busy"))
         assert M.handle({})["pending"]==pending-1
+        page.setProperty("view","users")
+        app.processEvents()
+        q=find("modUserQuery")
+        assert q and q.isVisible()
+        q.setProperty("text",str(member))
+        click("modFindUser")
+        until(lambda: not page.property("busy") and page.property("userInfo") is not None)
+        before=len(sanctions())
+        click("modUserMute")
+        assert find("modConfirm").isVisible() and len(sanctions())==before
+        click("modCancel")
+        assert len(sanctions())==before
+        click("modUserMute");click("modConfirm")
+        until(lambda: not page.property("busy") and len(sanctions())==before+1)
+        assert member_state[member]["status"]=="restricted"
+        click("modUserUnmute");click("modConfirm")
+        until(lambda: not page.property("busy") and len(sanctions())==before+2)
+        assert member_state[member]["status"]=="member"
         click("modToggle");click("modConfirm")
         until(lambda:not page.property("busy"))
         assert not M.handle({})["enabled"] and not M.handle({})["auto"]

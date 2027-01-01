@@ -44,7 +44,7 @@ Item {
     function cover(id) { if (cov[id] === undefined && !want.includes(id)) { want.push(id); ask1.restart() } }
     Timer { id: ask1; interval: 60; onTriggered: { const ids = h.want; h.want = []; App.call("hs", {op: "covers", ids: ids}, r => { if (!r.covers) return; h.cov = Object.assign({}, h.cov, r.covers); const no = ids.filter(i => h.cov[i] === undefined); if (no.length) { h.want = h.want.concat(no.filter(i => !h.want.includes(i))); ask1.interval = 900; ask1.restart() } else ask1.interval = 60 }) } }
     Timer { id: again; interval: 1500; onTriggered: h.load() }
-    Timer { id: poll; interval: 60000; onTriggered: h.act("state") }
+    Timer { id: poll; interval: 60000; onTriggered: { if (!App.foreground) { restart(); return } h.act("state") } }
     onFltChanged: { App.setPref("h_flt", flt); if (s) fill() }
     onFindChanged: if (s) fill()
     onViewChanged: { App.setPref("h_view", view); App.freeFiles(); if (view === "stats") loadOv() }

@@ -58,7 +58,7 @@ def theme():
         win = windows_mode()
     S = dict(S, mode=palette.shown_mode(S, datetime.now(), win))
     dark = S["mode"] == "dark"
-    out = dict(looks.tokens(looks.key(S), dark), motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"), lite=bool(S.get("lite_mode")))
+    out = dict(looks.tokens(looks.key(S), dark), motion=bool(S.get("ui_motion", True)) and not S.get("lite_mode"), lite=bool(S.get("lite_mode")), performance=S.get("performance_profile", "balanced"))
     if out["font"] == "Segoe UI" and not Path(os.environ.get("WINDIR", "/"), "Fonts", "segoeui.ttf").exists():
         out.update(font="MLF Source", head="MLF Source", label="MLF Source", tagf="MLF Source")
     if S.get("own_accent"):

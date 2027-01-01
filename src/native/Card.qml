@@ -12,10 +12,10 @@ Rectangle {
     gradient: flat ? null : grad
     Gradient { id: grad; GradientStop { position: 0; color: card.from } GradientStop { position: 1; color: card.to } }
 
-    Loader { anchors.fill: parent; z: -1; active: Theme.deco === "shadow" && !Theme.lite && card.visible
+    Loader { anchors.fill: parent; z: -1; active: Theme.deco === "shadow" && !Theme.lite && !Theme.eco && card.visible
         sourceComponent: RectangularShadow { radius: card.radius; blur: 22; spread: -2; offset.y: 7; color: Qt.rgba(0, .05, .14, Theme.dark ? .5 : .2) } }
     // неон: світіння навколо, яскраві куточки
-    Loader { anchors.fill: parent; z: -1; active: Theme.deco === "glow" && !Theme.lite && card.visible
+    Loader { anchors.fill: parent; z: -1; active: Theme.deco === "glow" && !Theme.lite && !Theme.eco && card.visible
         sourceComponent: RectangularShadow { radius: card.radius; blur: 16; spread: -3; color: Theme.a(Theme.accent, Theme.dark ? .2 : .16) } }
     Loader { anchors.fill: parent; active: Theme.deco === "glow" && card.visible && card.width > 90 && card.height > 60
         sourceComponent: Item {
@@ -25,7 +25,7 @@ Rectangle {
             Beam { x: parent.width - width - card.radius; y: parent.height - height } Beam { side: true; x: parent.width - width; y: parent.height - height - card.radius } } }
     // Короткий відблиск на верхній грані великих панелей.
     Loader {
-        active: Theme.pulse && !Theme.lite && card.visible && card.width > 190 && card.height > 86
+        active: Theme.pulse && !Theme.lite && !Theme.eco && card.visible && card.width > 190 && card.height > 86
         x: card.radius; width: Math.min(310, card.width - 2*card.radius); height: 1
         sourceComponent: Rectangle {
             gradient: Gradient {

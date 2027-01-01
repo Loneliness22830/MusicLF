@@ -47,7 +47,7 @@ Item {
     onAdd8Changed: if (s && !s.job && s.video) act("state")
     Component.onCompleted: act("state")
     Component.onDestruction: if (typed) App.call("np", {op: "caption", text: cap.text})
-    Timer { id: poll; interval: 30000; onTriggered: if (later.running) restart(); else n.act("state") }
+    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } if (later.running) restart(); else n.act("state") } }
     Timer { id: toEnd; interval: 60; onTriggered: page.contentY = Math.max(0, page.contentHeight - page.height) }
     Timer { id: later; interval: 450; onTriggered: { n.typed = false; n.act("caption", {text: cap.text}) } }
     Connections { target: backend; function onFilesPicked(json) { n.add({paths: JSON.parse(json)}) } }

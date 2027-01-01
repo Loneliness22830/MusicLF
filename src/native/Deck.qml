@@ -16,10 +16,10 @@ Item {
     readonly property bool playing: mp.playing
     readonly property bool waveVisible: ((App.page === "player" && Theme.pulse) || App.page === "standby") && backend.shown && (!Window.window || Window.window.visibility !== Window.Minimized) && !App.info.pin && Theme.motion && !Theme.lite
     readonly property bool waveRunning: waveVisible && playing
-    function configureWave() { if (mp && typeof mp.audioBufferOutput !== "undefined") mp.audioBufferOutput = waveVisible ? backend.waveOutput() : null }
+    function configureWave() { if (mp && typeof mp.audioBufferOutput !== "undefined") mp.audioBufferOutput = waveRunning ? backend.waveOutput() : null }
     onWaveVisibleChanged: configureWave()
     Component.onCompleted: configureWave()
-    onWaveRunningChanged: backend.waveActive(waveRunning)
+    onWaveRunningChanged: { configureWave(); backend.waveActive(waveRunning) }
     onTrackChanged: backend.waveReset()
     readonly property real pos: mp.position / 1000
     readonly property real len: mp.duration > 0 ? mp.duration / 1000 : track ? track.d : 0

@@ -7,6 +7,8 @@ Window {
     id: root
     property var tipOwner: null
     property bool locked: App.info.pin
+    readonly property bool foreground: backend.shown && visibility !== Window.Minimized && visibility !== Window.Hidden
+    onForegroundChanged: App.foreground = foreground
     readonly property bool screenReady: locked ? pinScreen.status === Loader.Ready
                                               : pages.status === Loader.Ready && (!setup.active || setup.status === Loader.Ready)
     title: "Music L.F."
@@ -15,7 +17,7 @@ Window {
     onClosing: e => { e.accepted = false; backend.hideWindow() }
 
     Rectangle { anchors.fill: parent; visible: App.page === "standby" && Theme.nav === "float"; color: Theme.night }
-    Backdrop { anchors.fill: parent; visible: App.page !== "standby" && !root.locked }
+    Loader { anchors.fill: parent; active: backend.shown && App.page !== "standby" && !root.locked; source: "Backdrop.qml" }
 
     Loader {
         id: pages
@@ -34,8 +36,8 @@ Window {
     }
 
     // меню: смуга, плитки чи панель ліворуч — або рядок угорі
-    Loader { active: !root.locked && Theme.nav !== "top"; height: parent.height; z: 20; sourceComponent: Rail { height: root.height } }
-    Loader { active: !root.locked && Theme.nav === "top"; width: parent.width; z: 20; sourceComponent: TopNav { width: root.width } }
+    Loader { active: backend.shown && !root.locked && Theme.nav !== "top"; height: parent.height; z: 20; sourceComponent: Rail { height: root.height } }
+    Loader { active: backend.shown && !root.locked && Theme.nav === "top"; width: parent.width; z: 20; sourceComponent: TopNav { width: root.width } }
 
     Loader { id: news; anchors.fill: parent; active: !root.locked && !setup.on && !upd.on && backend.shown && App.info.news.length > 0 && !done; property bool done: false; source: "News.qml"; z: 45; focus: active; onLoaded: item.forceActiveFocus() }
     Connections { target: news.item; function onGone() { news.done = true } }

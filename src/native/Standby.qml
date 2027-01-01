@@ -21,8 +21,8 @@ Rectangle {
     Component.onCompleted: App.open("sb", null, take)
     Timer { id: soon; interval: 1500; onTriggered: sb.load() }     // хвиля пісні ще рахується
     Connections { target: App; function onRefresh() { sb.load() } }
-    Timer { interval: 15000; running: true; repeat: true; onTriggered: sb.load() }
-    Timer { interval: 1000; running: true; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d < 0 && d > -150 && d % 4 === 0) sb.load() } } }
+    Timer { interval: 15000; running: App.foreground; repeat: true; onTriggered: sb.load() }
+    Timer { interval: 1000; running: App.foreground; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d < 0 && d > -150 && d % 4 === 0) sb.load() } } }
     readonly property string clock: { const d = new Date(now); return App.p2(d.getHours()) + ":" + App.p2(d.getMinutes()) + ":" + App.p2(d.getSeconds()) }
     readonly property string wait: {
         if (!s) return "—"; if (!s.next) return "немає"

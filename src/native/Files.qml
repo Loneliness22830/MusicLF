@@ -38,7 +38,7 @@ Item {
     onMuteChanged: if (s) fill()
     Component.onCompleted: App.open("fv", null, r => { if (r.videos) take(r) })
     Connections { target: App; function onRefresh() { act("state") } }
-    Timer { id: poll; interval: 30000; onTriggered: if (interval < 2000) f.act("probe"); else f.act("state") }
+    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } if (interval < 2000) f.act("probe"); else f.act("state") } }
 
     Head {
         x: 34; y: 26; width: parent.width - 68; title: "Провідник"; sub: f.s ? "Файли для постів: папки «" + f.s.dirs.video + "» і «" + f.s.dirs.music + "»" + (f.s.busy.length ? " · ще копіюються: " + f.s.busy.length : "") : ""

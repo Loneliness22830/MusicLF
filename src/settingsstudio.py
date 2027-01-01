@@ -31,7 +31,7 @@ PROFILE_KEYS = ["default_times", "weekend_times", "daily_limit", "min_gap", "bat
                 "q_enabled", "q_times", "notify", "quiet_from", "quiet_to", "confirm_on", "digest_enabled", "digest_time"]
 # після цих змін перемальовується вся програма (вигляд, меню)
 RERUN_KEYS = set(A.LOOK_KEYS) | {"ui_style", "tg_own_accent", "own_accent", "look", "mode_follow", "ui_scale", "start_page", "hidden_pages",
-                                 "menu_order", "menu_groups", "btn_emoji", "hotkeys", "tours_on", "lite_mode", "auto_lite",
+                                 "menu_order", "menu_groups", "btn_emoji", "hotkeys", "tours_on", "lite_mode", "performance_profile", "auto_lite",
                                  "paused", "sig_text", "view_batch", "view_queue", "view_ads", "view_history",
                                  "view_settings", "view_standby"}
 
@@ -383,7 +383,8 @@ def _schema():
                  f("radius", "range", "Заокруглення кутів", min=0, max=28, unit=" px"),
                  f("ui_scale", "scale", "Масштаб інтерфейсу", min=60, max=200, step=5, unit="%"),
              ]),
-             card("Скло й рух", "Усе рухає лише положення й прозорість — процесор майже не навантажується.", fields=[
+             card("Скло й рух", "Режими змінюють лише графіку, не музику, публікації чи ботів.", fields=[
+                 f("performance_profile", "seg", "Профіль продуктивності", "Економний — менше кадрів та декоративних ефектів; збалансований — плавність і менше навантаження; висока якість — повні ефекти.", options=[["eco", "Економний"], ["balanced", "Збалансований"], ["high", "Висока якість"]]),
                  f("lite_mode", "sw", "⚡ Легкий режим для слабкого ПК", "Без скла, прозорості й анімацій."),
                  f("auto_lite", "sw", "Вмикати легкий режим самому, якщо панель малюється повільно"),
                  f("ui_motion", "sw", "Анімації інтерфейсу", show="!lite_mode"),
