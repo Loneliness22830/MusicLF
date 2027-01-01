@@ -7,18 +7,20 @@ Item {
     property bool busy: false
     property bool loaded: false
     property string view: "journal"
-    property string filt: "pending"
+    property string filt: "all"
     property string selected: ""
     property var confirm: null
     property bool autoMode: false
+    property bool warningMode: true
+    readonly property var review: ["pending","warning_failed","mute_failed","warning_sending","mute_sending"]
     readonly property var event: st.items.find(x => x.id === selected) || null
-    readonly property var rows: st.items.filter(x => filt === "all" || x.status === "pending")
+    readonly property var rows: st.items.filter(x => filt === "all" || review.includes(x.status))
     function take(r, op) {
         busy = false
         if (!r.ok) return
         st = r
         if (!loaded || op === "connect" || op === "settings") {
-            group.text = r.chat_id || ""; words.text = r.words; domains.text = r.domains; autoMode = r.auto
+            group.text = r.chat_id || ""; words.text = r.words; domains.text = r.domains; autoMode = r.auto; warningMode = r.auto_warn; muteField.text = String(r.mute_minutes || 15)
         }
         if (!loaded && !r.configured) view = "settings"
         loaded = true
@@ -39,7 +41,7 @@ Item {
         if (event) ask(op, label + "\nУчасник: " + event.user + " · " + event.reasons.join("; "), {id: event.id})
     }
     function status(k) {
-        return ({pending:"На розгляді", auto_deleted:"Автовидалено", deleted:"Видалено", warned:"Попереджено", muted:"Мут 1 год", banned:"Заблоковано", dismissed:"Пропущено", unbanned:"Розблоковано"})[k] || k
+        return ({pending:"На розгляді", auto_deleted:"Автовидалено", deleted:"Видалено", warned:"Попереджено", muted:"Мут", auto_warned:"Автопопередження", auto_muted:"Автомут", warning_failed:"Помилка попередження", mute_failed:"Помилка муту", warning_sending:"Попередження — перевірити", mute_sending:"Мут — перевірити", rules_sent:"Правила надіслано", ping_sent:"Перевірка /ping", test_sent:"Тест надіслано", paired:"Приватний доступ", private_view:"Приватне меню", private_denied:"Доступ відхилено", pair_created:"Код створено", revoked:"Доступ відкликано", strike_reset:"Попередження скинуто", settings_saved:"Налаштовано", service_started:"Запущено", service_stopped:"Зупинено", action_failed:"Дія не виконана", banned:"Заблоковано", dismissed:"Пропущено", unbanned:"Розблоковано"})[k] || k
     }
     Component.onCompleted: request("state")
     Timer { interval: 5000; repeat: true; running: backend.shown && m.loaded; onTriggered: if (!m.busy && !m.confirm) m.request("state") }
@@ -53,7 +55,7 @@ Item {
     Seg {
         id: views
         x: 34; y: 107; cell: 35; value: m.view
-        items: [{k:"journal", t:"Журнал (" + (m.st.pending || 0) + ")", icon:"list"},{k:"settings",t:"Налаштування",icon:"settings"}]
+        items: [{k:"journal", t:"Журнал (" + (m.st.pending || 0) + ")", icon:"list"},{k:"warnings",t:"Попередження (" + ((m.st.strikes || []).length) + ")",icon:"alert"},{k:"settings",t:"Налаштування",icon:"settings"}]
         onPicked: k => m.view = k
     }
     Txt { x: views.x + views.width + 13; y: 107; height: 36; width: Math.max(0, parent.width - x - 34)
@@ -84,16 +86,23 @@ Item {
             id: details; x: sidebar.x + sidebar.width + 22; y: 12; width: journal.width - x - 11; height: journal.height - 24; clip: true; contentHeight: detailCol.height
             Column {
                 id: detailCol; width: details.width; spacing: 10; visible: !!m.event
-                Txt { width: parent.width; text: m.event ? m.event.user + " · " + m.status(m.event.status) : ""; font.pixelSize: 21; font.weight: 600; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Txt { width: parent.width; text: m.event ? m.event.user + " · " + m.status(m.event.status) + (m.event.mute_minutes ? " · " + m.event.mute_minutes + " хв" : "") : ""; font.pixelSize: 21; font.weight: 600; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Txt { width: parent.width; text: m.event ? m.event.reasons.join("\n") : ""; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Rectangle { width: parent.width; height: excerpt.height + 22; radius: Theme.r(10); color: Theme.field; border.color: Theme.line
                     TextEdit { id: excerpt; x: 11; y: 11; width: parent.width-22; text: m.event ? m.event.text : ""; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; font.pixelSize: 14; color: Theme.text }
                 }
-                Flow { width: parent.width; spacing: 7; visible: !!m.event && m.event.status === "pending"
+                Txt { width: parent.width; visible: !!m.event && !!m.event.warning_count; text: m.event ? "Попередження: " + m.event.warning_count + "/3" : ""; color: Theme.link }
+                Repeater { model: m.event && m.event.actions ? m.event.actions : []
+                    Txt { required property var modelData; width: detailCol.width; wrapMode: Text.Wrap; elide: Text.ElideNone
+                        text: modelData.at.replace("T"," ") + " · " + (modelData.ok ? "✓ " : "⚠ ") + modelData.action + (modelData.detail ? " — " + modelData.detail : "")
+                        color: modelData.ok ? Theme.muted : Theme.badInk; font.pixelSize: 13
+                    }
+                }
+                Flow { width: parent.width; spacing: 7; visible: !!m.event && m.review.includes(m.event.status)
                     Btn { objectName:"modDismiss"; text: "Пропустити"; icon: "check"; enabled: !m.busy; onClicked: m.sanction("dismiss","Позначити запис як дозволений?") }
-                    Btn { objectName:"modWarn"; text: "Попередити"; icon: "alert"; enabled: !m.busy; onClicked: m.sanction("warn","Надіслати попередження з правилами?") }
+                    Btn { objectName:"modWarn"; text: "Попередити"; icon: "alert"; enabled: !m.busy; onClicked: m.sanction("warn","Надіслати ручне попередження без посилання?") }
                     Btn { objectName:"modDelete"; text: "Видалити"; icon: "trash"; kind: "red"; enabled: !m.busy; onClicked: m.sanction("delete","Видалити це повідомлення з коментарів?") }
-                    Btn { text: "Мут 1 год"; icon: "mute"; kind: "red"; enabled: !m.busy && !!m.st.can_restrict; onClicked: m.sanction("mute","Обмежити можливість писати на одну годину?") }
+                    Btn { text: "Мут " + (m.st.mute_minutes || 15) + " хв"; icon: "mute"; kind: "red"; enabled: !m.busy && !!m.st.can_restrict; onClicked: m.sanction("mute","Обмежити можливість писати на " + (m.st.mute_minutes || 15) + " хв?") }
                     Btn { text: "Блокувати"; icon: "lock"; kind: "redfill"; enabled: !m.busy && !!m.st.can_restrict; onClicked: m.sanction("ban","Заблокувати цього учасника? Telegram також може видалити його попередні повідомлення.") }
                 }
                 Btn { text:"Розблокувати"; visible: !!m.event && m.event.status === "banned"; icon:"undo"; enabled: !m.busy; onClicked: m.sanction("unban","Зняти блокування цього учасника?") }
@@ -103,6 +112,17 @@ Item {
                 Txt { text: "Обери запис журналу"; color: Theme.muted }
             }
         }
+    }
+    Card {
+        id: strikeCard; x: 34; y: 154; width: parent.width - 68; height: parent.height-y-24; radius: Theme.r(16); visible: m.view === "warnings"
+        ListView { id: strikeList; x: 14; y: 14; width: parent.width-28; height: parent.height-28; clip: true; spacing: 7; model: m.st.strikes || []
+            delegate: Rectangle { id: strikeRow; required property var modelData; width: strikeList.width; height: 72; radius: Theme.r(10); color: Theme.field; border.color: Theme.line
+                Txt { x: 12; y: 10; width: parent.width-140; text: strikeRow.modelData.name + " · " + strikeRow.modelData.count + "/3"; font.weight: 600 }
+                Txt { x: 12; y: 39; width: parent.width-140; text: "Останнє: " + strikeRow.modelData.last.replace("T"," "); color: Theme.muted; font.pixelSize: 12 }
+                Btn { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: "Скинути"; icon: "undo"; enabled: !m.busy; onClicked: m.ask("clear_strike","Скинути всі попередження для " + strikeRow.modelData.name + "?", {uid: strikeRow.modelData.uid}) }
+            }
+        }
+        Txt { anchors.centerIn: parent; visible: !(m.st.strikes || []).length; color: Theme.muted; text: "Активних попереджень немає" }
     }
     Flickable {
         id: settings; x: 34; y: 154; width: parent.width - 68; height: parent.height - y - 24; visible: m.view === "settings"; clip: true; contentHeight: configCol.height; boundsBehavior: Flickable.StopAtBounds
@@ -127,13 +147,27 @@ Item {
                 Txt { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.muted; font.pixelSize: 12; text: "Напиши /ping або /rules@" + (m.st.username || "назва_бота") + " саме в коментарях. Команди працюють і від імені каналу; звичайні повідомлення адміністратора навмисно не караються." }
             }
             Panel { title: "Фільтри та режим"
-                Txt { width: parent.width; color: Theme.muted; text: "За замовчуванням бот лише записує підозрілі коментарі. Навіть із ввімкненим автовидаленням, образи й підозрілі посилання залишаються на ручний розгляд; автоматично видаляється тільки нещодавній повторюваний спам із зовнішнім посиланням."; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 }
+                Txt { width: parent.width; color: Theme.muted; text: "За слова зі списку лайки бот надсилає попередження без посилання. Три попередження — мут, після успішного муту лічильник скидається. Правила надсилаються лише за прямим запитом: rules, /rules, правила чату. Підозрілі посилання залишаються на ручний розгляд, якщо не ввімкнено автовидалення спаму."; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 }
+                Sw { objectName:"modWarnAuto"; text: "Автопопередження за лайку та мут після 3"; on: m.warningMode; onToggled: v => m.warningMode = v }
+                Txt { text: "Тривалість муту (хвилин, 1–1440)"; font.weight: 600 }
+                Field { id: muteField; objectName:"modMuteMinutes"; width: parent.width; height: 36; icon: "clock"; hint: "15" }
+                Txt { visible: !!m.st.configured && !m.st.can_restrict; width: parent.width; color: Theme.badInk; text: "Для автоматичного муту дай боту право обмежувати учасників."; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Sw { objectName:"modAuto"; text: "Видаляти очевидний повторюваний спам"; on: m.autoMode; onToggled: v => m.autoMode = v }
                 Txt { text: "Слова для перевірки (через кому)"; font.weight: 600 }
                 Area { id: words; width: parent.width; least: 64; most: 95; hint: "Слова та фрази" }
                 Txt { text: "Дозволені домени (через кому)"; font.weight: 600 }
                 Area { id: domains; width: parent.width; least: 64; most: 95; hint: "youtube.com, open.spotify.com" }
-                Btn { objectName:"modSave"; text: "Зберегти налаштування"; icon: "save"; kind: "acc"; enabled: !m.busy; onClicked: m.ask("settings", m.autoMode ? "Зберегти фільтри та дозволити автовидалення повторюваного спаму?" : "Зберегти фільтри в режимі ручного розгляду?", {auto:m.autoMode, words:words.text, domains:domains.text}) }
+                Btn { objectName:"modSave"; text: "Зберегти налаштування"; icon: "save"; kind: "acc"; enabled: !m.busy; onClicked: m.ask("settings", "Зберегти фільтри? Автопопередження: " + (m.warningMode ? "так, мут "+muteField.text+" хв після трьох" : "ні") + ". Автовидалення спаму: " + (m.autoMode ? "так" : "ні"), {auto:m.autoMode, auto_warn:m.warningMode, mute_minutes:muteField.text, words:words.text, domains:domains.text}) }
+            }
+            Panel { title: "Приватний доступ"; note: "Адміністраторів: " + (m.st.private_count || 0)
+                Txt { width: parent.width; text: "Створи одноразовий код, відкрий особистий чат бота і надішли команду. Код діє 5 хвилин, а бот перевіряє твої права адміністратора групи. У приватному меню доступні статус, журнал, попередження та налаштування. Санкції — у програмі."; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 }
+                Flow { width: parent.width; spacing: 7
+                    Btn { objectName:"modPair"; text: "Створити код доступу"; icon: "lock"; kind: "acc"; enabled: !!m.st.configured && !!m.st.enabled && !m.busy; onClicked: m.ask("pair","Створити одноразовий код доступу для адміністратора?") }
+                    Btn { text: "Відкрити бота"; icon: "out"; enabled: !!m.st.username; onClicked: backend.web("https://t.me/" + m.st.username) }
+                    Btn { text: "Відкликати доступи"; icon: "trash"; kind: "red"; enabled: !!m.st.private_count && !m.busy; onClicked: m.ask("revoke","Відкликати всі приватні доступи?") }
+                }
+                Txt { visible: !!m.st.pair_code; width: parent.width; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone; text: m.st.pair_code ? "/start " + m.st.pair_code : ""; color: Theme.link }
+                Btn { visible: !!m.st.pair_code; text: "Скопіювати команду (" + (m.st.pair_left || 0) + " с)"; icon: "copy"; onClicked: backend.copy("/start " + m.st.pair_code) }
             }
             Panel { title: "Робота 24/7"
                 Txt { width: parent.width; text: "Модератор працює у фоні, поки MusicLF запущено (також у треї). Сон або вимкнення ПК перериває спостереження. Для автономної роботи потрібен окремий постійно увімкнений сервер; не запускай один токен одночасно на двох пристроях."; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 }

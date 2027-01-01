@@ -1,8 +1,10 @@
 """Окремий бот для прив'язаного чату коментарів. Не має доступу до публікацій.
-Нові підключення вимкнено до явного запуску; режим журналу — типовий.
+Нові підключення вимкнено до явного запуску; автоматичні попередження за лайку налаштовуються.
 """
 import collections
 import json
+import hmac
+import secrets
 import re
 import threading
 import time
@@ -21,13 +23,20 @@ CONFIG = BASE / "moderation.json"
 HISTORY = BASE / "moderation_log.json"
 RULES = "https://telegra.ph/Music-LF--Pravila-kanalu-01-01"
 DEFAULT_CHANNEL = "@LonelinessMusicTikTok"
-DEFAULT_WORDS = "блять, блядь, сука, нахуй, долбоєб, довбойоб"
+OLD_WORDS = "блять, блядь, сука, нахуй, долбоєб, довбойоб"
+DEFAULT_WORDS = OLD_WORDS + ", бля, хуй, хуя, хуєвий, хуевый, пізда, пизда, піздець, пиздец, єбать, ебать, єбаний, ебаный, ёбаный, нахуя, долбоеб, долбоёб, fuck, fucking, fucker, motherfucker, shit, bitch"
 DEFAULT_DOMAINS = "open.spotify.com, spotify.link, youtube.com, youtu.be, soundcloud.com, music.apple.com, deezer.com, tiktok.com"
 LOCK = threading.RLock()
 WAKE = threading.Event()
 ST = {"state": "Вимкнено", "last": "", "thread": None, "received": 0,
       "last_message": "", "error": "", "processing_error": "", "diagnosis": "", "sent": ""}
-MAX_LOG = 300
+MAX_LOG = 1000
+STRIKE_LIMIT = 3
+DEFAULT_MUTE = 15
+PROFANITY = "Слово зі списку образ / лайки"
+PAIR = {"code": "", "expires": 0., "scope": None}
+REVIEW = {"pending", "warning_failed", "mute_failed", "warning_sending", "mute_sending"}
+PRIVATE_RATES = {}
 URL = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/|discord\.gg/)[^\s<>]+", re.I)
 SPECIAL = {"https://t.me/lonelinessmusictiktok", "https://t.me/ad_wmusicua", RULES.lower()}
 ADMIN = {"creator", "administrator"}
@@ -49,9 +58,16 @@ def _read(path, default):
 
 def config():
     raw = _read(CONFIG, {})
+    try:
+        minutes = max(1, min(1440, int(raw.get("mute_minutes", DEFAULT_MUTE))))
+    except (ValueError, TypeError):
+        minutes = DEFAULT_MUTE
+    admins = raw.get("private_admins", [])
+    admins = [x for x in admins if type(x) is int and x > 0][:10] if isinstance(admins, list) else []
     return dict(raw, token=secretbox.unprotect(raw.get("token_enc", "")),
                 enabled=raw.get("enabled") is True, auto=raw.get("auto") is True,
-                words=str(raw.get("words", DEFAULT_WORDS)),
+                auto_warn=raw.get("auto_warn", True) is True, mute_minutes=minutes, private_admins=admins,
+                words=DEFAULT_WORDS if raw.get("words", OLD_WORDS) == OLD_WORDS else str(raw.get("words")),
                 domains=str(raw.get("domains", DEFAULT_DOMAINS)))
 
 
@@ -65,6 +81,9 @@ def store():
     d = _read(HISTORY, {"events": [], "offsets": {}})
     if not isinstance(d.get("events"), list) or not isinstance(d.get("offsets"), dict):
         raise ValueError("Неправильний формат журналу модерації.")
+    d.setdefault("strikes", {})
+    if not isinstance(d["strikes"], dict):
+        raise ValueError("Неправильний формат попереджень.")
     return d
 
 
@@ -141,7 +160,7 @@ class Filter:
             reasons.append("Стороннє посилання / можлива реклама")
         for word in _parts(c["words"]):
             if re.search(r"(?<!\w)" + re.escape(word) + r"(?!\w)", normalized):
-                reasons.append("Слово зі списку образ / лайки")
+                reasons.append(PROFANITY)
                 break
         if len(self.recent) > 2000 and uid not in self.recent:
             self.recent.clear()
@@ -218,10 +237,207 @@ def _validate(token, group=None):
             "linked_channel": chat["linked_chat_id"]}
 
 
+
+def _user_name(user):
+    return secretbox.mask(str(user.get("username") and "@" + user["username"] or user.get("first_name") or user.get("id") or "Канал"))[:100]
+
+
+def _command(text, username, private=False):
+    """Recognize direct requests only; mentioning 'rules' in a sentence doesn't trigger a reply."""
+    t = _normal(text).strip(" .!?…:;")
+    t = re.sub(r"[, ]+будь ласка$", "", t)
+    match = re.fullmatch(r"/([a-z]+)(?:@" + re.escape(username.casefold()) + r")?", t)
+    if match:
+        return match.group(1)
+    if re.fullmatch(r"(?:rules|chat rules|channel rules|what are (?:the )?rules|правила(?: (?:чату|каналу|групи|спільноти))?|(?:де|які|дай|скинь|покажи|надішли) правила(?: (?:чату|каналу|групи|спільноти))?(?: будь ласка)?|правила чата)", t):
+        return "rules"
+    if private:
+        return {"статус": "status", "журнал": "journal", "попередження": "warnings",
+                "налаштування": "settings", "меню": "help", "допомога": "help"}.get(t, "")
+    return ""
+
+
+def _audit(c, d, status, label, user="", uid=0, message_id=0, source="app"):
+    e = {"id": uuid.uuid4().hex, "chat_id": c.get("chat_id"), "bot_id": c.get("bot_id"),
+         "message_id": message_id, "uid": uid, "user": user or "Модератор",
+         "text": "", "reasons": [label], "when": _now(), "date": int(time.time()),
+         "status": status, "source": source, "kind": "audit", "action_at": _now()}
+    d["events"].append(e)
+    return e
+
+
+def _step(event, action, success, detail=""):
+    event.setdefault("actions", []).append({"at": _now(), "action": action,
+                                            "ok": bool(success), "detail": detail})
+
+
+def _strike_key(c, uid):
+    return _key(c) + ":" + str(uid)
+
+
+def _strike_rows(c, d):
+    prefix = _key(c) + ":"
+    return sorted([dict(v, uid=k[len(prefix):]) for k, v in d["strikes"].items()
+                   if k.startswith(prefix) and isinstance(v, dict) and v.get("count", 0) > 0],
+                  key=lambda x: (x["count"], x.get("last", "")), reverse=True)
+
+
+def _auto_warning(c, d, event, filt):
+    """One distinct recent violation = one warning. Reserve before sending, then persist results."""
+    uid = event["uid"]
+    try:
+        if filt.is_admin(c, uid, fresh=True):
+            event["status"] = "dismissed"
+            _step(event, "Перевірка адміністратора", True, "Учасника не санкціоновано")
+            _save_store(d)
+            return
+    except Exception:
+        _step(event, "Перевірка прав учасника", False, "Потрібен ручний розгляд")
+        _save_store(d)
+        return
+    key = _strike_key(c, uid)
+    current = d["strikes"].get(key, {})
+    count = min(STRIKE_LIMIT, int(current.get("count", 0)) + 1)
+    event["status"] = "warning_sending"
+    _step(event, "Надсилання автопопередження", True, "Запит розпочато")
+    _save_store(d)
+    try:
+        api(c["token"], "sendMessage", chat_id=c["chat_id"],
+            text=f"⚠️ Попередження {count}/{STRIKE_LIMIT}. Будь ласка, без лайки в коментарях. "
+                 f"Після {STRIKE_LIMIT} попереджень — обмеження на {c['mute_minutes']} хв.",
+            reply_parameters={"message_id": event["message_id"], "allow_sending_without_reply": False},
+            link_preview_options={"is_disabled": True})
+    except Exception as ex:
+        event.update(status="warning_failed", action_at=_now())
+        _step(event, "Автопопередження", False, _error(ex))
+        _save_store(d)
+        return
+    event.update(status="auto_warned", action_at=_now(), warning_count=count)
+    d["strikes"][key] = {"count": count, "name": event["user"], "last": _now()}
+    _step(event, "Автопопередження", True, f"{count}/{STRIKE_LIMIT}")
+    ST["sent"] = _now()
+    _save_store(d)
+    if count < STRIKE_LIMIT:
+        return
+    event.update(status="mute_sending", mute_minutes=c["mute_minutes"])
+    _step(event, "Автоматичний мут", True, "Запит розпочато")
+    _save_store(d)
+    try:
+        # Fresh role check: a user may have become admin between the warning and mute.
+        if filt.is_admin(c, uid, fresh=True):
+            raise ValueError("Учасник тепер адміністратор.")
+        api(c["token"], "restrictChatMember", chat_id=c["chat_id"], user_id=uid,
+            permissions={"can_send_messages": False},
+            until_date=int(time.time()) + c["mute_minutes"] * 60)
+    except Exception as ex:
+        event.update(status="mute_failed", action_at=_now())
+        _step(event, "Автоматичний мут", False,
+              str(ex) if isinstance(ex, ValueError) else _error(ex))
+        # Do not reset the strikes if the API failed: user sees 3/3 and can resolve the permissions.
+    else:
+        event.update(status="auto_muted", action_at=_now())
+        _step(event, "Автоматичний мут", True, f"{c['mute_minutes']} хв; лічильник скинуто")
+        d["strikes"].pop(key, None)
+    _save_store(d)
+
+
+def _dm(c, m, text, keyboard=False):
+    fields = {"chat_id": m["chat"]["id"], "text": text[:4000],
+              "link_preview_options": {"is_disabled": True}}
+    if keyboard:
+        fields["reply_markup"] = {"keyboard": [[{"text": "Статус"}, {"text": "Журнал"}],
+                                                [{"text": "Попередження"}, {"text": "Налаштування"}],
+                                                [{"text": "Правила чату"}, {"text": "Меню"}]],
+                                  "resize_keyboard": True, "is_persistent": True}
+    api(c["token"], "sendMessage", **fields)
+    ST["sent"] = _now()
+
+
+def _private(c, m, d, filt):
+    user = m.get("from") or {}
+    uid = user.get("id")
+    text = str(m.get("text") or "").strip()
+    if not uid or user.get("is_bot") or m.get("chat", {}).get("id") != uid or not text:
+        return
+    if abs(time.time() - m.get("date", 0)) > 300:
+        return
+    if len(PRIVATE_RATES) > 2000:
+        PRIVATE_RATES.clear()
+    pair = re.fullmatch(r"/start\s+(mod_[A-Za-z0-9_-]{14,32})", text)
+    if pair:
+        supplied = pair.group(1)
+        valid = (PAIR["scope"] == _scope(c) and time.monotonic() < PAIR["expires"]
+                 and hmac.compare_digest(PAIR["code"], supplied))
+        # Pair code is never logged, copied into an event or accepted from a public chat.
+        if valid and filt.is_admin(c, uid, fresh=True):
+            admins = c["private_admins"]
+            if uid not in admins:
+                if len(admins) >= 10:
+                    _dm(c, m, "Досягнуто ліміту доступів. Відклич зайві в MusicLF.")
+                    return
+                admins.append(uid)
+            _save_config(c)
+            PAIR.update(code="", expires=0., scope=None)
+            _audit(c, d, "paired", "Приватний доступ підтверджено", _user_name(user), uid, source="private")
+            _save_store(d)
+            _dm(c, m, "✅ Доступ підтверджено. Приватне меню модератора.", keyboard=True)
+        else:
+            # Don't reveal whether the code or rights were incorrect; avoid reply spam.
+            if time.monotonic() - PRIVATE_RATES.get(uid, -100) >= 10:
+                PRIVATE_RATES[uid] = time.monotonic()
+                _dm(c, m, "Доступ не підтверджено. Отримай новий код у MusicLF та переконайся, що ти адміністратор чату.")
+                _audit(c,d,"private_denied","Відхилено спробу входу (без збереження коду)",source="private")
+                _save_store(d)
+        return
+    if uid not in c["private_admins"]:
+        if text == "/start" and time.monotonic() - PRIVATE_RATES.get(uid, -100) >= 10:
+            PRIVATE_RATES[uid] = time.monotonic()
+            _dm(c, m, "Приватне меню доступне лише авторизованим адміністраторам. Підключення — у MusicLF.")
+            _audit(c,d,"private_denied","Приватний доступ не підтверджено",source="private")
+            _save_store(d)
+        return
+    if not filt.is_admin(c, uid, fresh=True):
+        # On a role change, persist revocation and require pairing again.
+        c["private_admins"].remove(uid)
+        _save_config(c)
+        _audit(c, d, "revoked", "Адміністративні права в чаті втрачено; приватний доступ відкликано", _user_name(user), uid, source="private")
+        _save_store(d)
+        _dm(c, m, "Доступ відкликано: ти більше не адміністратор чату.")
+        return
+    cmd = _command(text, c.get("username", ""), private=True)
+    if cmd in ("start", "help"):
+        answer = "🛡 Приватне меню Music L.F.\n/status — стан бота\n/journal — останні дії\n/warnings — активні попередження\n/settings — параметри\n/rules — правила"
+    elif cmd in ("status", "ping"):
+        answer = f"🛡 {ST['state']}\nЧат: {c['chat_title']}\nОтримано: {ST['received']}\nНа розгляді: " + str(sum(e["status"] in REVIEW and (e.get("bot_id"),e["chat_id"]) == _scope(c) for e in d["events"]))
+    elif cmd == "journal":
+        labels = {"pending":"На розгляді","auto_warned":"Автопопередження","auto_muted":"Автомут",
+                  "auto_deleted":"Автовидалення","deleted":"Видалено","warned":"Попереджено",
+                  "muted":"Мут","banned":"Заблоковано","unbanned":"Розблоковано","dismissed":"Пропущено",
+                  "rules_sent":"Правила","ping_sent":"Перевірка","action_failed":"Помилка дії",
+                  "mute_failed":"Помилка муту","warning_failed":"Помилка попередження"}
+        rows = [e for e in d["events"] if (e.get("bot_id"), e["chat_id"]) == _scope(c) and e.get("source") != "private"][-10:]
+        answer = "Останні дії:\n" + ("\n".join(f"{e['when'][11:16]} · {e['user']} · {labels.get(e['status'], 'Дія')} · {e['reasons'][0]}" for e in reversed(rows)) if rows else "Журнал порожній.")
+    elif cmd == "warnings":
+        rows = _strike_rows(c, d)[:30]
+        answer = "Активні попередження:\n" + ("\n".join(f"{e['name']} — {e['count']}/{STRIKE_LIMIT}" for e in rows) if rows else "Немає.")
+    elif cmd == "settings":
+        answer = f"Автопопередження: {'увімкнені' if c['auto_warn'] else 'вимкнені'}\nПоріг: {STRIKE_LIMIT}\nМут: {c['mute_minutes']} хв\nАвтовидалення спаму: {'так' if c['auto'] else 'ні'}"
+    elif cmd == "rules":
+        answer = "Правила Music L.F.: " + RULES
+    else:
+        return
+    _dm(c, m, answer, keyboard=cmd in ("start", "help"))
+    _audit(c, d, "private_view", "Приватне меню: " + cmd, _user_name(user), uid, source="private")
+    _save_store(d)
+
+
 def _process(c, upd, d, filt=FILTER):
     edited = "edited_message" in upd
     m = upd.get("message") or upd.get("edited_message") or {}
     u = m.get("from") or {}
+    if m.get("chat", {}).get("type") == "private" and not edited:
+        _private(c, m, d, filt)
+        return
     # Відповідаємо лише у прив'язаному чаті, ніколи на автоматично пересланий пост.
     if (m.get("chat", {}).get("id") != c.get("chat_id") or
             m.get("is_automatic_forward") or not m.get("message_id")):
@@ -237,14 +453,19 @@ def _process(c, upd, d, filt=FILTER):
         return
     sender = m.get("sender_chat") or {}
     uid = u.get("id")
+    if PAIR["scope"] == _scope(c) and PAIR["code"] and PAIR["code"] in text:
+        PAIR.update(code="", expires=0., scope=None)
+        _audit(c,d,"revoked","Одноразовий код помічено в груповому чаті; скасовано")
+        _save_store(d)
+        return
     # Команди діагностики та правил працюють і від імені каналу / анонімного адміністратора.
     # Це НЕ дозволяє карати такі облікові записи.
-    command = re.fullmatch(r"/(rules|ping)(?:@" + re.escape(c.get("username", "")) + r")?", text.strip(), re.I)
-    if command:
-        name = command.group(1).lower()
+    name = _command(text, c.get("username", ""))
+    if name in ("rules", "ping"):
         key = ("chat", sender["id"]) if sender.get("id") else ("user", uid)
         rates = filt.rules_replies if name == "rules" else filt.ping_replies
-        if (not edited and (sender.get("id") or (uid and not u.get("is_bot")))
+        if (not edited and not any(e.get("kind") == "audit" and e.get("source") == "group" and e.get("message_id") == m["message_id"] and (e.get("bot_id"), e["chat_id"]) == _scope(c) for e in d["events"])
+                and (sender.get("id") or (uid and not u.get("is_bot")))
                 and abs(now - when) < 300 and now - rates.get(key, 0) >= 10):
             answer = ("Правила Music L.F.: " + RULES) if name == "rules" else "Модератор Music L.F. працює ✅"
             api(c["token"], "sendMessage", chat_id=c["chat_id"], text=answer,
@@ -254,6 +475,8 @@ def _process(c, upd, d, filt=FILTER):
                 rates.clear()
             rates[key] = now
             ST["sent"] = _now()
+            _audit(c, d, "rules_sent" if name == "rules" else "ping_sent", "Відповідь на запит правил" if name == "rules" else "Перевірка /ping", _user_name(u), uid or 0, m["message_id"], "group")
+            _save_store(d)
         return
     # Адміністраторів, анонімних користувачів, ботів та повідомлення від імені каналу не санкціонуємо.
     if not uid or u.get("is_bot") or sender:
@@ -269,25 +492,30 @@ def _process(c, upd, d, filt=FILTER):
         reasons.append("Права учасника не перевірені")
         duplicate = False
     event = next((e for e in d["events"] if e["chat_id"] == c["chat_id"]
-                  and e.get("bot_id") == c["bot_id"] and e["message_id"] == m["message_id"]), None)
+                  and e.get("bot_id") == c["bot_id"] and e.get("kind") != "audit" and e["message_id"] == m["message_id"]), None)
     if event:
         if event["status"] == "pending":
             event.update(reasons=reasons, text=secretbox.mask(text)[:900])
         return
     e = {"id": uuid.uuid4().hex, "chat_id": c["chat_id"], "bot_id": c["bot_id"], "message_id": m["message_id"],
-         "uid": uid, "user": str(u.get("username") and "@" + u["username"] or u.get("first_name") or uid)[:100],
+         "uid": uid, "user": _user_name(u),
          "text": secretbox.mask(text)[:900], "reasons": reasons, "when": _now(), "date": m.get("date", 0),
          "status": "pending"}
     d["events"].append(e)
     _save_store(d)  # записуємо до автоматичної дії; при помилці лишається на ручний розгляд
+    if c["auto_warn"] and PROFANITY in reasons and not edited and 0 <= now - when <= 120 and when >= c.get("since", now) and "Права учасника не перевірені" not in reasons:
+        _auto_warning(c, d, e, filt)
+        return
     if c.get("auto") and duplicate and not edited and 0 <= now - when <= 120 and when >= c.get("since", now):
         try:
             if not filt.is_admin(c, uid, fresh=True):
                 api(c["token"], "deleteMessage", chat_id=c["chat_id"], message_id=m["message_id"])
                 e.update(status="auto_deleted", action_at=_now())
+                _step(e, "Автовидалення спаму", True)
                 _save_store(d)
-        except Exception:
+        except Exception as ex:
             e["reasons"].append("Автовидалення не виконано; перевір вручну")
+            _step(e, "Автовидалення спаму", False, _error(ex))
 
 
 def _action(c, d, data):
@@ -303,12 +531,14 @@ def _action(c, d, data):
             raise ValueError("Запис не містить блокування.")
         api(c["token"], "unbanChatMember", chat_id=c["chat_id"], user_id=e["uid"], only_if_banned=True)
         e.update(status="unbanned", action_at=_now())
+        _step(e, "Розблокування", True)
         _save_store(d)
         return
-    if e["status"] != "pending":
+    if e["status"] not in REVIEW:
         raise ValueError("Цей запис уже розглянуто.")
     if op == "dismiss":
         e.update(status="dismissed", action_at=_now())
+        _step(e, "Пропущено адміністратором", True)
         _save_store(d)
         return
     if not c.get("token"):
@@ -321,13 +551,15 @@ def _action(c, d, data):
         api(c["token"], "deleteMessage", chat_id=c["chat_id"], message_id=e["message_id"])
         status = "deleted"
     elif op == "warn":
-        api(c["token"], "sendMessage", chat_id=c["chat_id"], text="Будь ласка, дотримуйся правил Music L.F.: " + RULES,
+        api(c["token"], "sendMessage", chat_id=c["chat_id"], text="⚠️ Попередження від модератора Music L.F. Будь ласка, дотримуйся правил спілкування.",
             reply_parameters={"message_id": e["message_id"], "allow_sending_without_reply": False},
             link_preview_options={"is_disabled": True})
         status = "warned"
     elif op == "mute":
         api(c["token"], "restrictChatMember", chat_id=c["chat_id"], user_id=e["uid"],
-            permissions={"can_send_messages": False}, until_date=int(time.time()) + 3600)
+            permissions={"can_send_messages": False}, until_date=int(time.time()) + c["mute_minutes"] * 60)
+        e["mute_minutes"] = c["mute_minutes"]
+        d["strikes"].pop(_strike_key(c, e["uid"]), None)
         status = "muted"
     elif op == "ban":
         api(c["token"], "banChatMember", chat_id=c["chat_id"], user_id=e["uid"])
@@ -335,20 +567,25 @@ def _action(c, d, data):
     else:
         raise ValueError("Невідома санкція.")
     e.update(status=status, action_at=_now())
+    _step(e, {"warn":"Ручне попередження","delete":"Ручне видалення","mute":"Ручний мут","ban":"Ручний бан"}.get(op, op), True)
     _save_store(d)
 
 
 def _public(c, d):
     rows = [e for e in reversed(d["events"]) if (e.get("bot_id"), e["chat_id"]) == _scope(c)]
     return {"ok": True, "configured": bool(c.get("token") and c.get("chat_id")),
-            "enabled": c["enabled"], "auto": c["auto"], "username": c.get("username", ""),
+            "enabled": c["enabled"], "auto": c["auto"], "auto_warn": c["auto_warn"],
+            "mute_minutes": c["mute_minutes"], "strikes": _strike_rows(c,d),
+            "private_count": len(c["private_admins"]),
+            "pair_code": PAIR["code"] if PAIR["scope"] == _scope(c) and time.monotonic() < PAIR["expires"] else "",
+            "pair_left": max(0, int(PAIR["expires"] - time.monotonic())) if PAIR["scope"] == _scope(c) else 0, "username": c.get("username", ""),
             "chat_id": str(c.get("chat_id") or ""), "chat_title": c.get("chat_title", ""),
             "can_restrict": bool(c.get("can_restrict")), "words": c["words"], "domains": c["domains"],
             "state": ST["state"] if c["enabled"] else "Вимкнено", "last": ST["last"],
             "received": ST["received"], "last_message": ST["last_message"], "error": ST["error"] or ST["processing_error"],
             "diagnosis": ST["diagnosis"], "sent": ST["sent"],
             "worker": bool(ST["thread"] and ST["thread"].is_alive()),
-            "items": rows, "pending": sum(e["status"] == "pending" for e in rows)}
+            "items": rows, "pending": sum(e["status"] in REVIEW for e in rows)}
 
 
 def handle(data):
@@ -361,6 +598,9 @@ def handle(data):
                     raise ValueError("Підтвердь підключення окремого бота.")
                 token = str(data.get("token") or c.get("token") or "").strip()
                 details = _validate(token, data.get("group"))
+                if (details["bot_id"], details["chat_id"]) != _scope(c):
+                    c["private_admins"] = []
+                    PAIR.update(code="", expires=0., scope=None)
                 c = dict(c, **details, token=token, enabled=False, auto=False)
                 _save_config(c)
                 ST.update(state="Готовий", last="", received=0, last_message="", error="", processing_error="", diagnosis="", sent="")
@@ -374,6 +614,8 @@ def handle(data):
                 if not c["enabled"]:
                     c.update(enabled=True, since=int(time.time()))
                 _save_config(c)
+                _audit(c, d, "service_started", "Моніторинг запущено")
+                _save_store(d)
                 ST.update(state="Запускається", error="", processing_error="", diagnosis="")
                 start_background()  # не залежить від того, чи запустився основний планувальник
             elif op == "disable":
@@ -381,12 +623,16 @@ def handle(data):
                     raise ValueError("Підтвердь зупинку.")
                 c.update(enabled=False, auto=False)
                 _save_config(c)
+                _audit(c, d, "service_stopped", "Моніторинг зупинено")
+                _save_store(d)
             elif op == "diagnose":
                 if not c.get("token") or not c.get("chat_id"):
                     raise ValueError("Спершу підключи бота.")
                 details = _validate(c["token"], c["chat_id"])
                 if (details["bot_id"], details["chat_id"]) != _scope(c):
                     raise ValueError("Бот або чат змінилися. Підключи знову.")
+                c.update(details)
+                _save_config(c)
                 hook = api(c["token"], "getWebhookInfo")
                 if hook.get("url"):
                     ST["diagnosis"] = "У цього бота активний webhook. Telegram не дозволяє одночасно отримувати getUpdates. Вимкни стару інтеграцію в тому сервісі, де її підключав."
@@ -402,6 +648,32 @@ def handle(data):
                     link_preview_options={"is_disabled": True})
                 ST["sent"] = _now()
                 ST["diagnosis"] = "Тестове повідомлення надіслано до прив'язаного чату. Для перевірки прийому напиши /ping."
+                _audit(c,d,"test_sent","Тестове повідомлення надіслано до чату")
+                _save_store(d)
+            elif op == "pair":
+                if data.get("confirmed") is not True or not c.get("token") or not c["enabled"]:
+                    raise ValueError("Спочатку запусти бота та підтвердь підключення.")
+                PAIR.update(code="mod_" + secrets.token_urlsafe(15), expires=time.monotonic()+300, scope=_scope(c))
+                _audit(c,d,"pair_created","Створено одноразовий код приватного доступу")
+                _save_store(d)
+            elif op == "revoke":
+                if data.get("confirmed") is not True:
+                    raise ValueError("Підтвердь відкликання приватного доступу.")
+                c["private_admins"] = []
+                PAIR.update(code="", expires=0., scope=None)
+                _save_config(c)
+                _audit(c,d,"revoked","Усі приватні доступи відкликано")
+                _save_store(d)
+            elif op == "clear_strike":
+                if data.get("confirmed") is not True:
+                    raise ValueError("Підтвердь скидання попереджень.")
+                uid = int(data.get("uid"))
+                key = _strike_key(c, uid)
+                entry = d["strikes"].pop(key, None)
+                if not entry:
+                    raise ValueError("Активних попереджень немає.")
+                _audit(c,d,"strike_reset","Лічильник попереджень скинуто адміністратором",entry["name"],uid)
+                _save_store(d)
             elif op == "settings":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь налаштування.")
@@ -410,11 +682,26 @@ def handle(data):
                     raise ValueError("Забагато слів або доменів.")
                 if any(not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,63}", x) for x in _parts(domains)):
                     raise ValueError("Дозволені домени зазначай без https:// та шляхів.")
-                c.update(words=words, domains=domains, auto=data.get("auto") is True)
+                try:
+                    minutes = int(data.get("mute_minutes", c["mute_minutes"]))
+                except (ValueError, TypeError):
+                    raise ValueError("Час муту: ціле число від 1 до 1440 хв.") from None
+                if not 1 <= minutes <= 1440:
+                    raise ValueError("Час муту: від 1 до 1440 хв.")
+                c.update(words=words, domains=domains, auto=data.get("auto") is True,
+                         auto_warn=data.get("auto_warn", c["auto_warn"]) is True, mute_minutes=minutes)
                 _save_config(c)
                 FILTER.recent.clear()
+                _audit(c,d,"settings_saved",f"Автопопередження: {c['auto_warn']}; мут: {minutes} хв; авто-спам: {c['auto']}")
+                _save_store(d)
             elif op in ("dismiss", "delete", "warn", "mute", "ban", "unban"):
-                _action(c, d, data)
+                try:
+                    _action(c, d, data)
+                except Exception as ex:
+                    if data.get("confirmed") is True:
+                        _audit(c,d,"action_failed","Ручна дія не виконана: " + op + " · " + (str(ex) if isinstance(ex,ValueError) else _error(ex)))
+                        _save_store(d)
+                    raise
             elif op == "state":
                 if c["enabled"] and c.get("token") and c.get("chat_id"):
                     start_background()
@@ -480,6 +767,7 @@ def _loop():
                         _process(live, u, d)
                     except Exception as e:
                         ST.update(state="Деякі повідомлення не оброблено", processing_error=_error(e))
+                        _audit(live,d,"action_failed","Помилка обробки повідомлення: " + _error(e))
                     d["offsets"][_key(live)] = off
                     _save_store(d)
         except Exception as e:
