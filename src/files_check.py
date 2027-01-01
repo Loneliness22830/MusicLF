@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # <список>
-RELEASE = "2026-12-27d"
+RELEASE = "2027-01-01a"
 FILES = {
     "account": "820f02a205", "ads": "3944b0d50e", "adstudio": "f19f80779a", "applog": "fdcbf28162",
     "appsettings": "fa8341be56", "archive": "6ac31f8ee9", "audiofix": "3ab104f052", "audiopolish": "92faaf2fc7",
@@ -17,7 +17,7 @@ FILES = {
     "frame": "764c2c4007", "fsutil": "6f6f511161", "future_style": "0e875105aa", "globe_data": "0bb87d0a1a",
     "historystudio": "eda6507afd", "holidays": "0a54326435", "housekeeping": "10b1288cd9", "humanize": "ebbee65b05",
     "imagecards": "678bc1c572", "insights": "16da7ca7e6", "jobs": "06a0436ef7", "lan": "c22385b983",
-    "library": "e811154b04", "looks": "4ae15755d8", "lyrics": "81c61f0e31", "media": "63cd94b9a5",
+    "library": "e811154b04", "looks": "21c8cf9587", "lyrics": "81c61f0e31", "media": "63cd94b9a5",
     "memo": "e06f339ead", "montage": "e5ed9c14fd", "mood": "1540cb5c5c", "moving": "2faeba0607",
     "names": "ef1475e3db", "newstudio": "0817d51975", "nlcmd": "1937cba699", "onboarding": "fc506fdaf5",
     "online": "ea57ec54f2", "palette": "62f22f3e6d", "passport": "72d9d669df", "playerstudio": "054865d5fa",
@@ -30,7 +30,7 @@ FILES = {
     "tgrun": "9491ffb386", "tgview": "259e37ba73", "theme": "5676a5ad35", "todaystudio": "14c28011c7",
     "trash": "b585223a2b", "ui": "798e2bed87", "undo": "ca93f6b6d2", "updater": "f5fa372e2f",
     "vacation": "9f209d8c77", "videosound": "15869d6ac6", "videotools": "598694e90d", "weekly": "b7cb0092cf",
-    "whatsnew": "97b910a5a9",
+    "whatsnew": "63b1a259d5",
 }
 # </список>
 
