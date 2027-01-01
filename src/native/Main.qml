@@ -7,6 +7,8 @@ Window {
     id: root
     property var tipOwner: null
     property bool locked: App.info.pin
+    readonly property bool screenReady: locked ? pinScreen.status === Loader.Ready
+                                              : pages.status === Loader.Ready && (!setup.active || setup.status === Loader.Ready)
     title: "Music L.F."
     minimumWidth: 980; minimumHeight: 640
     color: Theme.bg
@@ -48,7 +50,7 @@ Window {
         source: "Setup.qml"; onLoaded: { item.only = only; item.forceActiveFocus() } }
     Connections { target: setup.item; function onGone() { setup.on = false; App.refresh() } }
     Connections { target: App; function onAskSetup(k) { setup.only = k; setup.on = true } }
-    Loader { anchors.fill: parent; active: root.locked && backend.shown; source: "Lock.qml"; z: 40; onLoaded: item.forceActiveFocus() }
+    Loader { id: pinScreen; anchors.fill: parent; active: root.locked && backend.shown; source: "Lock.qml"; z: 40; onLoaded: item.forceActiveFocus() }
 
     // звук: QtMultimedia завантажується лише тоді, коли вперше щось вмикають
     Loader { id: sound; active: false; source: "Sound.qml" }
@@ -90,7 +92,7 @@ Window {
     Shortcut { sequence: "Ctrl+Z"; enabled: !!undo.u && !(root.activeFocusItem && root.activeFocusItem.cursorPosition !== undefined); onActivated: undo.back() }
 
     // перезапуск: ця копія ще на екрані, нова завантажується у фоні
-    Busy { anchors.fill: parent; z: 58; job: backend.restarting ? {label: "Перезапускаю програму", step: "Кілька секунд. Нічого закривати не треба"} : null }
+    Busy { anchors.fill: parent; z: 58; job: backend.restarting ? {label: "Оновлюю вікно", step: "Music L.F. залишається відкритою"} : null }
 
     Rectangle {
         id: toast

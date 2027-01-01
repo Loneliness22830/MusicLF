@@ -119,13 +119,52 @@ def _first_run(br):
     br.relook()
 
 
-def _warm():
-    """Перезапуск: завантажити все важке наперед, щоб вікно зникло лише на мить."""
-    for m in ("bridge", "desktop", "scheduler", "chatbot", "tg_schedule", "queuestudio", "todaystudio", "settingsstudio", "online"):
-        try:
-            __import__(m)
-        except Exception as e:
-            print(f"перезапуск: {m} — {type(e).__name__}: {e}", flush=True)
+def _handoff(win, show, hidden, running):
+    """Попередня копія тримає вікно й планувальник до першого кадру нової.
+    Команда swap сумісна і з випусками, які ще закривались до створення вікна."""
+    from PySide6.QtCore import QEventLoop, Qt, QTimer
+
+    if not hidden:
+        frame = QEventLoop()
+        timeout = QTimer()
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(frame.quit)
+        win.frameSwapped.connect(frame.quit, Qt.ConnectionType.QueuedConnection)
+        timeout.start(30000)
+        show()
+        frame.exec()
+        win.frameSwapped.disconnect(frame.quit)
+        if not timeout.isActive() or not win.property("screenReady"):
+            print("Перезапуск: нове вікно не готове", flush=True)
+            return False
+        timeout.stop()
+
+    old = running()
+    if old is None:
+        return True
+    if old.write(b"swap") != 4 or (old.bytesToWrite() and not old.waitForBytesWritten(1000)):
+        return False
+    old.disconnectFromServer()
+
+    # Поки попередня копія завершує публікацію, інтерфейс продовжує малюватися.
+    released = QEventLoop()
+    timer = QTimer()
+    deadline = time.monotonic() + 600
+
+    def poll():
+        probe = running()
+        if probe is None:
+            released.quit()
+        else:
+            probe.abort()
+            if time.monotonic() >= deadline:
+                released.exit(1)
+
+    timer.timeout.connect(poll)
+    timer.start(150)
+    result = released.exec()
+    timer.stop()
+    return result == 0
 
 
 def _scale():
@@ -317,20 +356,11 @@ def main():
         s.connectToServer(name)
         return s if s.waitForConnected(400) else None
 
-    if "--again" in sys.argv:
-        _warm()  # усе важке завантажуємо, поки попередня копія ще на екрані
     probe = running()
-    if probe is not None and "--again" in sys.argv:
-        probe.write(b"swap")  # готові: попередня може закриватися
-        probe.waitForBytesWritten(400)
-        probe.waitForDisconnected(1000)
-    for _ in range(2400 if "--again" in sys.argv else 0):  # чекаємо, поки вона закриється (якщо виходить пост — дочекається його)
-        if probe is None:
-            time.sleep(0.3)
-            break
+    replacing = probe is not None and "--again" in sys.argv
+    if replacing:
         probe.abort()
-        time.sleep(0.25)
-        probe = running()
+        probe = None
     want = sys.argv[sys.argv.index("--page") + 1] if "--page" in sys.argv[:-1] else ""  # ярлик на сторінку
     if probe is not None:
         if "--hidden" not in sys.argv:
@@ -341,13 +371,26 @@ def main():
                 probe = None
         if probe is not None:
             return 0
-    QLocalServer.removeServer(name)
     gate = QLocalServer()
-    gate.listen(name)
-    try:
-        PID.write_text(str(os.getpid()), encoding="ascii")
-    except OSError:
-        pass
+
+    def claim():
+        # Не прибираємо сокет живої програми, навіть якщо паралельно запустили ярлик.
+        if not gate.listen(name):
+            other = running()
+            if other is not None:
+                other.abort()
+                return False
+            QLocalServer.removeServer(name)
+            if not gate.listen(name):
+                return False
+        try:
+            PID.write_text(str(os.getpid()), encoding="ascii")
+        except OSError:
+            pass
+        return True
+
+    if not replacing and not claim():
+        return 1
 
     for f in sorted((HERE / "fonts").glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(f))
@@ -358,6 +401,10 @@ def main():
     import desktop
 
     br = B.Bridge()
+    has_tray = QSystemTrayIcon.isSystemTrayAvailable() or bool(os.environ.get("MLF_TRAY"))
+    hidden = "--hidden" in sys.argv and has_tray
+    br.set_shown(not hidden)
+    br.set_restarting(replacing)
     _first_run(br)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", br)
@@ -422,6 +469,15 @@ def main():
             tray.showMessage("Music L.F. працює далі", "Вікно сховано біля годинника. Пости виходять за розкладом. "
                              "Вимкнути зовсім — «⏻» у меню програми.", icon, 6000)
 
+    if replacing:
+        if want:
+            br.openPage.emit(want)
+        win.contentItem().setEnabled(False)
+        if not _handoff(win, show, hidden, running) or not claim():
+            return 1
+        win.contentItem().setEnabled(True)
+        br.set_restarting(False)
+
     tray = QSystemTrayIcon(icon)
     menu = QMenu()
     act_next = QAction("…")
@@ -455,7 +511,6 @@ def main():
     tray.setToolTip("Music L.F.")
     tray.activated.connect(lambda r: show() if r in (tray.ActivationReason.Trigger, tray.ActivationReason.DoubleClick) else None)
     tray.show()
-    has_tray = QSystemTrayIcon.isSystemTrayAvailable() or bool(os.environ.get("MLF_TRAY"))
 
     br.hideAsked.connect(lambda: hide() if has_tray else leave())
     br.quitAsked.connect(leave)
@@ -485,6 +540,7 @@ def main():
         import subprocess
 
         again["wait"] = False
+        save_geom()
         br.set_restarting(True)
         br.savePrefs()
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(HERE / "main.py")]
@@ -499,8 +555,14 @@ def main():
         guard.start(500)
 
     def stay(why):
+        import online
+
         guard.stop()
+        again["swap"] = False
         again["proc"] = None
+        if online.ST["stage"] == "done":
+            # Закрити вікно прогресу. Повторити перезапуск можна з меню.
+            online.ST.update(stage="")
         br.set_restarting(False)
         br.notice.emit(why, "error")
 
@@ -519,14 +581,22 @@ def main():
         """Нова копія готова. Якщо саме зараз виходить пост — спершу хай вийде."""
         import online
 
+        proc = again["proc"]
+        if proc is None or again.get("swap"):
+            return
         again["swap"] = True
 
-        def wait():
-            while online.working():
-                time.sleep(0.5)
-            br.quitAsked.emit()
+        def finish(_):
+            if proc is again["proc"] and proc.poll() is None:
+                leave()
 
-        threading.Thread(target=wait, name="mlf-swap", daemon=True).start()
+        # Окремий потік: br.busy() сам чекає, доки спорожніє пул запитів.
+        def worker():
+            while proc.poll() is None and online.working():
+                time.sleep(0.5)
+            br.ran.emit(finish, None)
+
+        threading.Thread(target=worker, name="mlf-swap", daemon=True).start()
 
     br.restartReady.connect(spawn)
     br.restartAsked.connect(restart)
@@ -539,7 +609,7 @@ def main():
         if not word:  # нова копія лише перевіряла, чи ця ще працює
             return
         if word == b"swap":
-            return swap() if again["proc"] else leave()
+            return swap()
         if word == b"quit":  # інсталятор оновлює програму
             return leave()
         hide() if word == b"hide" and has_tray else show()
@@ -601,11 +671,9 @@ def main():
     except Exception:
         print("Перевірка оновлень не запустилась", flush=True)
     threading.Thread(target=_start_engine, args=(br.notice, br.engineReady), name="mlf-boot", daemon=True).start()
-    if "--hidden" in sys.argv and has_tray:
-        br.set_shown(False)
-    else:
+    if not replacing and not hidden:
         show()
-    if want:
+    if not replacing and want:
         br.openPage.emit(want)
     print(f"вікно за {time.time() - T0:.1f} с", flush=True)
     app._keep = (engine, br, tray, menu, gate, beat, relay, guard)  # щоб Python не прибрав їх раніше

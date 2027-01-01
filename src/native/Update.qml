@@ -45,13 +45,13 @@ Rectangle {
                     Icon { visible: w.stage === "done"; anchors.verticalCenter: parent.verticalCenter; name: "check"; size: 20; weight: 2.4; color: Theme.goodInk }
                     Txt { width: col.width - (w.stage === "load" ? 0 : 40); anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.25; font.weight: 500
                           text: ({load: "Завантажую… " + (w.s ? w.s.pct : 0) + " %", wait: "Чекаю, поки програма закінчить публікацію чи обробку відео", test: "Ставлю й перевіряю, чи нова версія запускається",
-                                  ready: "Перезапущуся, щойно програма закінчить публікацію чи обробку відео", done: "Готово, перезапускаюся"})[w.stage] || "" } }
+                                  ready: "Перезапущуся, щойно програма закінчить публікацію чи обробку відео", done: "Готую нове вікно…"})[w.stage] || "" } }
                 Rectangle { visible: w.stage === "load"; width: parent.width; height: 6; radius: Theme.r(3); color: Theme.fill
                     Rectangle { width: Math.max(6, parent.width * (w.s ? w.s.pct : 0) / 100); height: 6; radius: Theme.r(3); color: Theme.meter; Behavior on width { NumberAnimation { duration: Theme.motion ? 250 : 0 } } } } }
 
             Row { visible: w.stage === "error"; spacing: 11; Icon { y: 1; name: "alert"; size: 18; color: Theme.badInk } Txt { width: col.width - 29; text: w.s ? w.s.why : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.25 } }
 
-            Txt { visible: !w.going && w.stage !== "error"; width: parent.width; text: "Програма завантажить файли, перевірить їх і перезапуститься. Черга, пісні й налаштування не зміняться."; font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.25 }
+            Txt { visible: !w.going && w.stage !== "error"; width: parent.width; text: "Під час перезапуску вікно залишиться на екрані. Черга, пісні й налаштування не зміняться."; font.pixelSize: 13; color: Theme.muted; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.25 }
 
             Row { visible: w.stage !== "done" && w.stage !== "test"; spacing: 9
                 Btn { visible: !w.going && !(w.s && w.s.setup); kind: "acc"; implicitHeight: 38; pad: 20; text: w.stage === "error" ? "Спробувати ще раз" : "Оновити"; onClicked: w.call("start") }
