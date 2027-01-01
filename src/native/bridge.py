@@ -400,6 +400,8 @@ class Bridge(QObject):
     def __init__(self):
         super().__init__()
         self._restarting = False
+        self._wave_meter = None
+        self._wave_available = True
         from mediakeys import MediaKeys
         self._media_keys = MediaKeys(self.mediaKey.emit)
         self._registered_media = []
@@ -582,6 +584,34 @@ class Bridge(QObject):
             from PySide6.QtGui import QDesktopServices
 
             QDesktopServices.openUrl(QUrl(url))
+
+    @Slot(result=QObject)
+    def waveOutput(self):
+        """Create lazily; older Qt or non-FFmpeg backends may remain static."""
+        if self._wave_meter is None and self._wave_available:
+            try:
+                from wavemeter import WaveMeter
+
+                self._wave_meter = WaveMeter(self)
+            except (ImportError, AttributeError, OSError):
+                self._wave_available = False
+        return self._wave_meter.output if self._wave_meter is not None else None
+
+    @Slot(bool)
+    def waveActive(self, active):
+        if active:
+            self.waveOutput()
+        if self._wave_meter is not None:
+            self._wave_meter.set_enabled(active)
+
+    @Slot()
+    def waveReset(self):
+        if self._wave_meter is not None:
+            self._wave_meter.reset()
+
+    @Slot(result="QVariantList")
+    def waveLevels(self):
+        return self._wave_meter.levels() if self._wave_meter is not None else [0., 0., 0., 0.]
 
     @Slot(str, result=str)
     def play(self, url):

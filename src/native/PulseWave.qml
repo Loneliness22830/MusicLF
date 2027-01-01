@@ -1,14 +1,42 @@
 import QtQuick
 
-// Статичні стрічки. Прозорі краї дають змогу поставити хвилю поряд із текстом.
+// Стрічки: статичні на решті сторінок, на плеєрі реагують на справжні аудіобуфери.
 Loader {
     id: wave
     property bool hollow: false
     property bool preview: false
+    property bool reactive: false
+    objectName: reactive ? "musicPulseWave" : ""
     active: visible && (preview || (Theme.pulse && !Theme.lite)) && width > 1 && height > 1
     sourceComponent: Canvas {
         readonly property bool bright: wave.preview || Theme.dark
         readonly property bool hollow: wave.hollow
+        objectName: "pulseWaveCanvas"
+        readonly property bool listening: wave.reactive && Theme.motion && !Theme.lite && backend.shown
+        property real amp: 0
+        property real bass: 0
+        property real mid: 0
+        property real high: 0
+        property real phase: 0
+        onListeningChanged: {
+            if (!listening) { amp = 0; bass = 0; mid = 0; high = 0; phase = 0 }
+            requestPaint()
+        }
+        function smooth(a, b) { return a + (b-a)*(b>a ? .58 : .20) }
+        Timer {
+            interval: 40; running: parent.listening && wave.visible; repeat: true
+            onTriggered: {
+                const c = parent, v = backend.waveLevels()
+                if (Math.max(c.amp, c.bass, c.mid, c.high, v[0], v[1], v[2], v[3]) < .002) {
+                    if (c.amp || c.bass || c.mid || c.high) { c.amp=0; c.bass=0; c.mid=0; c.high=0; c.requestPaint() }
+                    return
+                }
+                c.amp = c.smooth(c.amp, v[0]); c.bass = c.smooth(c.bass, v[1])
+                c.mid = c.smooth(c.mid, v[2]); c.high = c.smooth(c.high, v[3])
+                if (c.amp > .002) c.phase = (c.phase + .16*c.amp + .19*c.bass) % (Math.PI*2)
+                c.requestPaint()
+            }
+        }
         onHollowChanged: requestPaint()
         onBrightChanged: requestPaint()
         onWidthChanged: requestPaint()
@@ -32,16 +60,19 @@ Loader {
             ramp.addColorStop(.83, bright ? "#37edff" : "#008aee")
             ramp.addColorStop(1, "#001accff")
             c.strokeStyle = ramp
-            const strands = width < 200 ? 7 : 20
+            const strands = width < 200 ? 7 : listening ? 14 : 20
+            const steps = listening ? 96 : 160
             // Тонкі лінії переплітаються, розходяться на гребенях і сходяться на краях.
             for (let i = 0; i < strands; i++) {
                 const t = i / (strands - 1)
                 c.beginPath()
-                for (let j = 0; j <= 160; ++j) {
-                    const u = j / 160
+                for (let j = 0; j <= steps; ++j) {
+                    const u = j / steps
                     const gate = hollow ? Math.pow(Math.abs(2*u - 1), 1.5) : 1
-                    const a = Math.sin(Math.PI*u) * gate * (hollow ? 1.18 : .36)
-                    const y = .5 + a * (.68 * Math.sin(14*u + 2.9*t) + .32 * Math.sin(25*u - 3*t) + .32 * (t - .5))
+                    const energy = listening ? .23 + .50*amp + .27*bass : 1
+                    const a = Math.sin(Math.PI*u) * gate * (hollow ? 1.18 : listening ? .43 : .36) * energy
+                    const ph = listening ? phase : 0
+                    const y = .5 + a * (.68 * Math.sin((14+4*mid)*u + 2.9*t + ph) + .32 * Math.sin((25+10*high)*u - 3*t - ph*1.65) + .32 * (t - .5))
                     if (!j) c.moveTo(0, y*height)
                     else c.lineTo(u*width, y*height)
                 }
@@ -52,7 +83,7 @@ Loader {
                     c.stroke()
                 }
                 c.lineWidth = outer ? 1.4 : .85
-                c.globalAlpha = outer ? .94 : .26 + .14*Math.sin(7*t)
+                c.globalAlpha = outer ? .94 : .26 + .14*Math.sin(7*t) + (listening ? .12*amp : 0)
                 c.stroke()
             }
         }

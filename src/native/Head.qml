@@ -4,6 +4,7 @@ import QtQuick
 Item {
     id: h
     property string title
+    property bool audioReactive: false
     property string sub
     default property alias extra: right.data
     width: parent ? parent.width : 0; height: 74
@@ -19,6 +20,7 @@ Item {
     PulseWave {
         x: heading.x + heading.implicitWidth + 34; y: -21
         width: Math.max(0, h.width - x - right.width - 24); height: 72
+        reactive: h.audioReactive
         visible: width >= 210; opacity: Theme.dark ? .83 : .68
     }
     Txt { id: heading; x: bk.visible ? 52 : 0; y: -4; height: 46; text: h.title; color: Theme.outInk; font.pixelSize: Theme.px(48, 31); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }

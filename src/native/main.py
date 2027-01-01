@@ -301,7 +301,7 @@ def _check():
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())
-        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "notes", "moderator", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "looks", "lyrics", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
+        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "notes", "moderator", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "looks", "lyrics", "frame", "archive", "songinfo", "service", "wavemeter", "tagger", "numpy", "telethon", "ssl"):
             try:
                 __import__(m)
             except Exception as e:

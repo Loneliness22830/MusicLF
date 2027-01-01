@@ -1,0 +1,107 @@
+"""A lightweight visual meter of the audio decoded by the playing Qt deck.
+No microphone, file copy, secondary playback, network request or audio storage.
+"""
+import math
+import time
+
+from PySide6.QtCore import QObject, Slot
+from PySide6.QtMultimedia import QAudioBuffer, QAudioFormat
+try:
+    from PySide6.QtMultimedia import QAudioBufferOutput
+except ImportError:  # Qt before 6.8: preserve the normal static header and audio playback
+    QAudioBufferOutput = None
+
+import numpy as np
+
+_ZERO = (0.0, 0.0, 0.0, 0.0)
+_FORMATS = {
+    QAudioFormat.SampleFormat.UInt8: (np.uint8, 128.0, 128.0),
+    QAudioFormat.SampleFormat.Int16: (np.int16, 32768.0, 0.0),
+    QAudioFormat.SampleFormat.Int32: (np.int32, 2147483648.0, 0.0),
+    QAudioFormat.SampleFormat.Float: (np.float32, 1.0, 0.0),
+}
+
+
+def audio_levels(buffer):
+    """RMS and energy in bass, mids, highs. Bounded samples; stereo is not mixed
+    together, so opposite phases (including 8D audio) cannot cancel the meter.
+    """
+    if not buffer.isValid() or not buffer.frameCount():
+        return _ZERO
+    fmt = buffer.format()
+    spec = _FORMATS.get(fmt.sampleFormat())
+    channels, rate = fmt.channelCount(), fmt.sampleRate()
+    if not spec or not 1 <= channels <= 16 or rate <= 0:
+        return _ZERO
+    dtype, scale, off = spec
+    raw = np.frombuffer(buffer.constData(), dtype=dtype)
+    n = raw.size // channels
+    if n <= 0:
+        return _ZERO
+    # Most audio frames contain 1024–2048 samples. Bound extremely large buffers.
+    sig = raw[:n * channels].reshape(n, channels)
+    if n > 4096:
+        sig = sig[-4096:]
+    sig = np.clip((sig.astype(np.float32) - off) / scale, -1, 1)
+    sig = np.nan_to_num(sig, nan=0., posinf=0., neginf=0.)
+    rms = float(np.sqrt(np.mean(sig * sig)))
+    if rms < 0.00005:
+        return _ZERO
+    amp = min(1.0, math.pow(rms, .6) * 1.65)
+    length = len(sig)
+    if length < 32:
+        return (amp, 0., 0., 0.)
+    # At most 2048 samples per FFT; choose a consecutive interval to avoid aliasing.
+    sig = sig[-2048:]
+    length = len(sig)
+    window = np.hanning(length)
+    centered = (sig - sig.mean(axis=0)) * window[:, None]
+    power = (np.abs(np.fft.rfft(centered, axis=0)) ** 2).mean(axis=1)
+    hz = np.fft.rfftfreq(length, 1 / rate)
+    power[0] = 0
+    total = float(power.sum())
+    if total <= 1e-12:
+        return (amp, 0., 0., 0.)
+
+    def band(lo, hi):
+        part = float(power[(hz >= lo) & (hz < hi)].sum()) / total
+        return min(1., amp * math.sqrt(max(0., part)) * 1.2)
+
+    return (amp, band(0, 250), band(250, 2200), band(2200, rate / 2 + 1))
+
+
+class WaveMeter(QObject):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        if QAudioBufferOutput is None:
+            raise ImportError("Audio buffer output unavailable")
+        self.output = QAudioBufferOutput(self)
+        self.output.audioBufferReceived.connect(self._receive)
+        self.enabled = False
+        self.reset()
+
+    def reset(self):
+        self.last = _ZERO
+        self.at = 0.
+        self.count = 0
+
+    def set_enabled(self, on):
+        self.enabled = bool(on)
+        self.reset()
+
+    @Slot(QAudioBuffer)
+    def _receive(self, buffer):
+        if not self.enabled:
+            return
+        try:
+            self.last = audio_levels(buffer)
+            self.at = time.monotonic()
+            self.count += 1
+        except (TypeError, ValueError, BufferError, OverflowError):
+            # Bad / unfamiliar decoder buffer: idle visual, never disrupt playback.
+            self.reset()
+
+    def levels(self):
+        if not self.enabled or time.monotonic() - self.at > .35:
+            return list(_ZERO)
+        return list(self.last)

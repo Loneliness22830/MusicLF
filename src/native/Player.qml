@@ -75,6 +75,7 @@ Item {
 
     Head {
         visible: !p.big
+        audioReactive: !!p.dk && p.dk.waveRunning && !p.big
         x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна, T — текст, M — копія для монтажу"
         Btn { icon: "refresh"; implicitHeight: 36; tip: "Оновити список"; onClicked: p.load() }
     }

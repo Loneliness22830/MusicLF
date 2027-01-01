@@ -13,6 +13,13 @@ Item {
     property int fails: 0
     readonly property var track: at >= 0 && order[at] !== undefined ? list[order[at]] : null
     readonly property bool playing: mp.playing
+    readonly property bool waveVisible: App.page === "player" && backend.shown && !App.info.pin && Theme.pulse && Theme.motion && !Theme.lite
+    readonly property bool waveRunning: waveVisible && playing
+    function configureWave() { if (mp && typeof mp.audioBufferOutput !== "undefined") mp.audioBufferOutput = waveVisible ? backend.waveOutput() : null }
+    onWaveVisibleChanged: configureWave()
+    Component.onCompleted: configureWave()
+    onWaveRunningChanged: backend.waveActive(waveRunning)
+    onTrackChanged: backend.waveReset()
     readonly property real pos: mp.position / 1000
     readonly property real len: mp.duration > 0 ? mp.duration / 1000 : track ? track.d : 0
     function mix(first) { const a = list.map((_, i) => i).filter(i => i !== first); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return first >= 0 ? [first].concat(a) : a }
@@ -27,7 +34,7 @@ Item {
     function next(auto) { if (!list.length) return; if (at + 1 >= order.length) { if (!repeat && auto) { mp.stop(); return } if (shuffle) order = mix(-1); at = 0 } else at++; open() }
     function prev() { if (pos > 4 || at < 1) { mp.position = 0; if (!mp.playing) toggle(); return } at--; open() }
     function playNext(t) { const l = list.concat([t]), o = order.slice(); o.splice(at + 1, 0, l.length - 1); list = l; order = o }
-    function seek(k) { if (mp.duration > 0) mp.position = k * mp.duration }
+    function seek(k) { if (mp.duration > 0) { backend.waveReset(); mp.position = k * mp.duration } }
     function setShuffle(v) { shuffle = v; App.setPref("pl_shuffle", v); const cur = order[at]; if (cur === undefined) return; order = v ? mix(cur) : list.map((_, n) => n); at = v ? 0 : cur }
     function setRepeat(v) { repeat = v; App.setPref("pl_repeat", v) }
     function drop(u) { if (track && track.u === u) next(false) }
@@ -35,6 +42,7 @@ Item {
     MediaPlayer {
         id: mp
         audioOutput: AudioOutput { volume: App.vol }
+        onSourceChanged: backend.waveReset()
         onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) { if (d.repeat === 2) { position = 0; play() } else d.next(true) } else if (mediaStatus === MediaPlayer.BufferedMedia) d.fails = 0
         onErrorOccurred: (e, text) => d.skip()
     }
