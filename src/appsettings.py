@@ -36,6 +36,7 @@ PAGES = {
     "player": "♫\ufe0e Плеєр",
     "ads": "✎\ufe0e Реклама",
     "standby": "◉\ufe0e Очікування",
+    "moderator": "◈\ufe0e Модерація",
     "notes": "▤\ufe0e Нотатки",
     "history": "↺\ufe0e Історія",
     "settings": "⚙\ufe0e Налаштування",
@@ -43,7 +44,7 @@ PAGES = {
 # Групи меню (заголовки в боковій панелі): що робиш — створюєш, плануєш чи дивишся/налаштовуєш.
 PAGE_GROUPS = {"today": "", "new": "Створити", "batch": "Створити", "files": "Створити",
                "queue": "Розклад", "player": "Розклад", "ads": "Розклад",
-               "notes": "Канал", "history": "Канал", "standby": "Інше", "settings": "Інше"}
+               "moderator": "Канал", "notes": "Канал", "history": "Канал", "standby": "Інше", "settings": "Інше"}
 
 
 def page_name(key):
