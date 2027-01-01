@@ -45,7 +45,7 @@ void main() {
     float body = clamp(.5 - dist / uPx, 0., 1.);
     float lit = mix(clamp((uPart - (i + .5) / N) * N * .8 + .5, 0., 1.) * uOn,1.,uMusic);
     vec3 accent = mix(uAcc.rgb,mix(uAcc.rgb,uAcc2.rgb,.5+.5*cos(ac)),uMusic);
-    vec3 hot = mix(accent, vec3(1.), clamp(.12 + .52 * v, 0., 1.) * uSoft); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .75);
+    vec3 hot = mix(accent, vec3(1.), clamp(.06 + .20 * v, 0., .28) * uSoft); hot = mix(hot, vec3(1.), exp(-uHit * 1.8) * .38);
     vec3 col = mix(uOff.rgb, hot, lit);
     float al = body * mix(.72, 1., lit), glow = exp(-max(dist, 0.) / (uR * .016)) * .20 * uSoft * lit * (1. - body);
     float mask = smoothstep(uR * 1.03, uR * 1.07, r) * (1.-smoothstep(uR * 1.42,uR * 1.50,r));

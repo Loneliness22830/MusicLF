@@ -182,6 +182,26 @@ LOOKS = {
 }
 
 
+# The standby stage stays dark in both application modes, but the globe has
+# its own restrained, three-stop material palette in each mode. Highlights
+# are deliberately colored (not white); a little original relief is retained.
+# shadow / midtone / highlight / grade strength — also used by the GPU fallback.
+_GLOBES = {
+    "brut":     (("#141414", "#77766e", "#ccc9bd", .94), ("#171715", "#858175", "#d3d0c5", .94)),
+    "pulse":    (("#160d32", "#6842b5", "#76c9dd", .88), ("#1b1137", "#8056bf", "#81d1e2", .86)),
+    "orbit":    (("#101824", "#355d78", "#d3aa76", .68), ("#152132", "#4b7592", "#d4ba91", .72)),
+    "neon":     (("#021b29", "#087b8b", "#61c9d3", .93), ("#062638", "#188d9a", "#77d0d9", .91)),
+    "ocean":    (("#071f3c", "#246297", "#6bc9c8", .81), ("#0c2946", "#397ba6", "#8fd2d2", .83)),
+    "dusk":     (("#1a213f", "#576b9e", "#8fb8cf", .81), ("#202b4a", "#617aa8", "#a3c3d5", .82)),
+    "glass":    (("#202448", "#58528c", "#9db7d5", .86), ("#262b50", "#7270a4", "#b1c9db", .86)),
+    "clay":     (("#1a2a3c", "#466d83", "#89b8bf", .84), ("#26394b", "#608a99", "#a1c6c9", .86)),
+    "space":    (("#090f24", "#324977", "#80aec7", .68), ("#14213b", "#405f89", "#99b8d0", .73)),
+    "telegram": (("#10202e", "#386489", "#79b3db", .82), ("#192b3b", "#4c7da2", "#91c1df", .84)),
+    "future":   (("#16162d", "#565094", "#a1a3ce", .88), ("#20203c", "#6963a9", "#b3b9d8", .87)),
+    "classic":  (("#1b1d2c", "#575e85", "#a2b1ce", .79), ("#24273a", "#6d779b", "#b1bed2", .83)),
+}
+
+
 def _rgb(c):
     h = c.lstrip("#")[-6:]
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
@@ -209,6 +229,8 @@ def tokens(name, dark):
     p = look["dark" if dark else "light"]
     t = dict(BASE, **{k: v for k, v in look.items() if k not in ("dark", "light", "name", "sub")}, **p)
     t.update(look=name, mode="dark" if dark else "light")
+    ga, gm, gb, gk = _GLOBES[name][0 if dark else 1]
+    t.update(ga=ga, gm=gm, gb=gb, gk=gk)
     t.update(nacc=look["dark"]["accent"], nacc2=look["dark"]["accent2"])  # на темному екрані очікування — яскравий акцент у будь-якій темі
     t["on"] = t.get("on") or ink_on(t["accent"])
     for k, src in (("goodInk", "good"), ("warnInk", "warn"), ("badInk", "bad"), ("pickInk", None), ("ronInk", None)):

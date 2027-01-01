@@ -5,7 +5,7 @@ layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 O;
 layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix; float qt_Opacity;
-  float uR, uT, uDay, uFlat, uReady, uMode, uGrade, uZoom, uDet; vec2 uRes, uC, uRot; vec4 uBg, uGa, uGb, uLine;
+  float uR, uT, uDay, uFlat, uReady, uMode, uGrade, uZoom, uDet; vec2 uRes, uC, uRot; vec4 uBg, uGa, uGm, uGb, uLine;
 };
 layout(binding = 1) uniform sampler2D tMap; // R — вогні, G — береги (відстань), B — рельєф
 layout(binding = 2) uniform sampler2D tReg; // те саме докладно: 12–50° сх. д., 40–58° пн. ш. (G — ±0.25° до берега)
@@ -107,17 +107,37 @@ void main() {
       vec3 b = textureLod(tLin, q, 0.).rgb; float k = .15 * uR / 57.3, dU = (b.r - .5) * 2. * k, tx = .35 * 38. / 3072. * uR / 57.3, dO = max(0., (1. - b.g) * k - tx), dB = max(0., (1. - b.b) * k - tx); inU = smoothstep(-1., 1., dU) * uDet;
       float in3 = step(b.r, .99) * step(.01, b.r), edge = smoothstep(1.7, .7, abs(dU)) * in3, halo = exp(-abs(dU) / 7.) * .34 * in3, o = smoothstep(1.2, .3, dO) * .42 * smoothstep(3., 6., uZoom) * step(.02, b.g), n = smoothstep(1.2, .3, dB) * .34 * step(.02, b.b);
       float al = max(max(edge, halo), max(o, n)); ov = vec4(mix(uLine.rgb, vec3(1.), max(edge * .35, o * .5)), al * uDet * smoothstep(1., .97, r)); } }
-  if (uMode > .5) { // решта стилів: кольорова планета, підфарбована під стиль
-    float l = dot(max(col, 0.), vec3(.26, .52, .30)), body = uFlat > .5 ? step(abs(p.x), 1.30) * step(abs(p.y), .65) : smoothstep(1.052, 1.04, r);
-    vec3 ramp = mix(uGa.rgb, uGb.rgb, smoothstep(0., 1., pow(l, .72) * 1.12)); col = mix(col, ramp, uGrade * max(body, .75));
-    if (uMode > 1.5) { float ln = .5 + .5 * sin(fc.y * 2.1); col *= 1. - .16 * ln * body; col += uGb.rgb * pow(clamp(r, 0., 1.), 7.) * .22 * body; } // голограма: рядки й світний край
-    vec3 sky = uBg.rgb + max(col - vec3(.008, .011, .020), 0.) * (1. - body); vec3 f = mix(sky, col, body); f = f * (1. - .30 * (1. - inU) * uDet * body) + uLine.rgb * .035 * inU;
-    O = vec4(mix(f, ov.rgb, ov.a), 1.) * qt_Opacity; return; }
-  // бруталізм: чорно-біла друкарська планета — яскравість стає розміром крапок растру, вогні міст лишаються світлими
-  float lum = dot(max(col, 0.), vec3(.30, .52, .30)); float body = uFlat > .5 ? step(abs(p.x), 1.30) * step(abs(p.y), .65) : smoothstep(1.052, 1.04, r);
-  float gr = 4.0 * max(1., uR / uZoom / 330.); vec2 hp = mat2(.7071, -.7071, .7071, .7071) * fc / gr, hc = fract(hp) - .5;
-  float tone = clamp(pow(lum, .62) * 1.12 * (1. - .50 * uDet), 0., 1.), rad = sqrt(tone) * .72, ink = smoothstep(rad + .16, rad - .16, length(hc));
-  float stars = smoothstep(.10, .5, lum) * .8; vec3 paper = vec3(.953, .949, .929), dark = vec3(.039);
-  float v = mix(stars, max(ink * smoothstep(.02, .10, tone), smoothstep(.62, .95, lum)), body);
-  vec3 f = mix(dark, paper, clamp(v, 0., 1.) * (1. - .52 * uDet * body * (1. - smoothstep(.55, .95, lum))) * (1. - .55 * (1. - inU) * uDet * body)); O = vec4(mix(f, ov.rgb, ov.a), 1.) * qt_Opacity;
+  // Grade only the body, not the sky. A three-stop ramp keeps shadows colored,
+  // midtones distinct and specular highlights below white. Compress bright city
+  // lights smoothly rather than clipping them into large flat patches.
+  float body = uFlat > .5 ? (1. - smoothstep(1.17, 1.30, abs(p.x))) * (1. - smoothstep(.57, .65, abs(p.y))) : (1. - smoothstep(1.04, 1.052, r));
+  float lum = dot(max(col, 0.), vec3(.26, .52, .22));
+  float tone = pow(lum / (.32 + lum), .82);
+  vec3 ramp = mix(uGa.rgb, uGm.rgb, smoothstep(0., .53, tone));
+  ramp = mix(ramp, uGb.rgb, smoothstep(.39, .97, tone));
+  vec3 raw = max(col, 0.) / (1. + max(col, 0.) * .72);
+  vec3 surface = mix(raw, ramp, uGrade);
+  // Restore a restrained highlight to points of light; no white overshoot.
+  surface = mix(surface, uGb.rgb, smoothstep(.65, 1.45, lum) * .30);
+  vec3 sky = uBg.rgb + uGm.rgb * clamp(lum * .52, 0., .25) * (1. - body);
+  float focus = 1. - .26 * (1. - inU) * uDet * body;
+  if (uMode > .5) {
+    if (uMode > 1.5) { // holographic variants: soft lines and subdued edge glow
+      float ln = .5 + .5 * sin(fc.y * 2.1);
+      surface *= 1. - .07 * ln;
+      if (uFlat < .5) surface = mix(surface, uGb.rgb, pow(clamp(r, 0., 1.), 8.) * .16);
+    }
+    vec3 f = mix(sky, surface, body) * focus + uLine.rgb * .025 * inU;
+    O = vec4(mix(f, ov.rgb, ov.a), 1.) * qt_Opacity; return;
+  }
+  // Brutalism retains its engraved halftone, with smaller ink dots and an
+  // off-white maximum so terrain is legible rather than a white silhouette.
+  float gr = 4.0 * max(1., uR / uZoom / 330.);
+  vec2 hp = mat2(.7071, -.7071, .7071, .7071) * fc / gr, hc = fract(hp) - .5;
+  float ink = 1. - smoothstep(sqrt(tone) * .55 - .12, sqrt(tone) * .55 + .12, length(hc));
+  vec3 paper = mix(uGm.rgb, uGb.rgb, smoothstep(.45, .95, tone));
+  vec3 engrave = mix(surface, mix(uGa.rgb, paper, max(ink * .76, tone * .32)), .44);
+  engrave = mix(engrave, uGb.rgb, smoothstep(.70, 1.4, lum) * .55);
+  vec3 f = mix(sky, engrave, body) * focus;
+  O = vec4(mix(f, ov.rgb, ov.a), 1.) * qt_Opacity;
 }

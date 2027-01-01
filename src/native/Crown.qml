@@ -32,8 +32,8 @@ Item {
         property vector4d uB5: c.band4(20)
         property real uOn: c.g.alive?1:0
         property real uPx: 1/Screen.devicePixelRatio
-        property color uAcc: Theme.nightAccent
-        property color uAcc2: Theme.nightAccent2
+        property color uAcc: Theme.mix(Theme.nightAccent,Theme.globeMid,.16)
+        property color uAcc2: Theme.mix(Theme.nightAccent2,Theme.globeMid,.16)
         property color uOff: Theme.look==="brut"?"#4d4d4a":Theme.nightTone
         property real uSoft: Theme.look==="brut"?0:1
         fragmentShader: "crown.frag.qsb"
@@ -49,8 +49,8 @@ Item {
         readonly property var bands: c.g.musicBands
         readonly property real blend: c.g.musicMix
         readonly property real radius: c.g.radius
-        readonly property color accent: Theme.nightAccent
-        readonly property color accent2: Theme.nightAccent2
+        readonly property color accent: Theme.mix(Theme.nightAccent,Theme.globeMid,.16)
+        readonly property color accent2: Theme.mix(Theme.nightAccent2,Theme.globeMid,.16)
         onBandsChanged: if(visible)requestPaint()
         onBlendChanged: if(visible)requestPaint()
         onRadiusChanged: if(visible)requestPaint()

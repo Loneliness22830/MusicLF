@@ -83,6 +83,7 @@ Item {
     Image { id: lin; source: g.detail && App.foreground ? "borders.png" : ""; asynchronous: true; visible: false; cache: false }
     ShaderEffect {
         id: fx
+        objectName: "planetShader"
         anchors.fill: parent; visible: GraphicsInfo.api !== GraphicsInfo.Software && status !== ShaderEffect.Error
         property variant tMap: map
         property variant tReg: reg
@@ -101,6 +102,7 @@ Item {
         property real uGrade: Theme.globeK
         property color uBg: Theme.night
         property color uGa: Theme.globeA
+        property color uGm: Theme.globeMid
         property color uGb: Theme.globeB
         property vector2d uRes: Qt.vector2d(width, height)
         property vector2d uC: Qt.vector2d(g.cx, height - g.cy)
@@ -112,10 +114,14 @@ Item {
     }
     // відеокарта не прийняла шейдер — проста куля, щоб екран не був порожнім
     Shape {
+        objectName: "planetFallback"
         anchors.fill: parent; visible: GraphicsInfo.api === GraphicsInfo.Software || fx.status === ShaderEffect.Error; preferredRendererType: Shape.CurveRenderer
         ShapePath { strokeWidth: -1
-            fillGradient: RadialGradient { centerX: g.cx + g.radius * .3; centerY: g.cy - g.radius * .25; focalX: centerX; focalY: centerY; centerRadius: g.radius * 1.3
-                GradientStop { position: 0; color: Theme.night } GradientStop { position: .62; color: Theme.coal } GradientStop { position: 1; color: Theme.ash } }
+            fillGradient: RadialGradient { centerX: g.cx - g.radius * .32; centerY: g.cy - g.radius * .37; focalX: centerX; focalY: centerY; centerRadius: g.radius * 1.43
+                GradientStop { position: 0; color: Theme.globeB }
+                GradientStop { position: .28; color: Theme.globeMid }
+                GradientStop { position: .78; color: Theme.globeA }
+                GradientStop { position: 1; color: Theme.mix(Theme.globeA, Theme.night, .42) } }
             PathAngleArc { centerX: g.cx; centerY: g.cy; radiusX: g.radius; radiusY: g.radius; startAngle: 0; sweepAngle: 360 } }
     }
     SequentialAnimation { id: swap; ScriptAction { script: fx.opacity = 0 } NumberAnimation { target: fx; property: "opacity"; to: 1; duration: 320 } }

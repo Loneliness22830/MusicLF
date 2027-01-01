@@ -97,6 +97,7 @@ QtObject {
     // планета
     readonly property int globe: c.globe
     readonly property color globeA: c.ga
+    readonly property color globeMid: c.gm
     readonly property color globeB: c.gb
     readonly property real globeK: c.gk
 
