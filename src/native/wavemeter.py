@@ -2,6 +2,7 @@
 No microphone, file copy, secondary playback, network request or audio storage.
 """
 import math
+from functools import lru_cache
 import time
 
 from PySide6.QtCore import QObject, Slot
@@ -14,6 +15,10 @@ except ImportError:  # Qt before 6.8: preserve the normal static header and audi
 import numpy as np
 
 _ZERO = (0.0, 0.0, 0.0, 0.0)
+BANDS = 24
+_SILENT = _ZERO + (0.0,) * BANDS
+_EDGES = np.geomspace(45., 16000., BANDS + 1)
+_EDGES[0] = 0.
 _FORMATS = {
     QAudioFormat.SampleFormat.UInt8: (np.uint8, 128.0, 128.0),
     QAudioFormat.SampleFormat.Int16: (np.int16, 32768.0, 0.0),
@@ -22,22 +27,29 @@ _FORMATS = {
 }
 
 
-def audio_levels(buffer):
+@lru_cache(maxsize=16)
+def _bins(length, rate):
+    hz = np.fft.rfftfreq(length, 1 / rate)
+    indices = np.minimum(BANDS - 1, np.maximum(0, np.searchsorted(_EDGES, hz, side="right") - 1))
+    return np.hanning(length), hz, indices
+
+
+def audio_features(buffer):
     """RMS and energy in bass, mids, highs. Bounded samples; stereo is not mixed
     together, so opposite phases (including 8D audio) cannot cancel the meter.
     """
     if not buffer.isValid() or not buffer.frameCount():
-        return _ZERO
+        return _SILENT
     fmt = buffer.format()
     spec = _FORMATS.get(fmt.sampleFormat())
     channels, rate = fmt.channelCount(), fmt.sampleRate()
     if not spec or not 1 <= channels <= 16 or rate <= 0:
-        return _ZERO
+        return _SILENT
     dtype, scale, off = spec
     raw = np.frombuffer(buffer.constData(), dtype=dtype)
     n = raw.size // channels
     if n <= 0:
-        return _ZERO
+        return _SILENT
     # Most audio frames contain 1024–2048 samples. Bound extremely large buffers.
     sig = raw[:n * channels].reshape(n, channels)
     if n > 4096:
@@ -46,28 +58,34 @@ def audio_levels(buffer):
     sig = np.nan_to_num(sig, nan=0., posinf=0., neginf=0.)
     rms = float(np.sqrt(np.mean(sig * sig)))
     if rms < 0.00005:
-        return _ZERO
+        return _SILENT
     amp = min(1.0, math.pow(rms, .6) * 1.65)
     length = len(sig)
     if length < 32:
-        return (amp, 0., 0., 0.)
+        return (amp, 0., 0., 0.) + (0.,) * BANDS
     # At most 2048 samples per FFT; choose a consecutive interval to avoid aliasing.
     sig = sig[-2048:]
     length = len(sig)
-    window = np.hanning(length)
+    window, hz, indices = _bins(length, rate)
     centered = (sig - sig.mean(axis=0)) * window[:, None]
     power = (np.abs(np.fft.rfft(centered, axis=0)) ** 2).mean(axis=1)
-    hz = np.fft.rfftfreq(length, 1 / rate)
     power[0] = 0
     total = float(power.sum())
     if total <= 1e-12:
-        return (amp, 0., 0., 0.)
+        return (amp, 0., 0., 0.) + (0.,) * BANDS
 
     def band(lo, hi):
         part = float(power[(hz >= lo) & (hz < hi)].sum()) / total
         return min(1., amp * math.sqrt(max(0., part)) * 1.2)
 
-    return (amp, band(0, 250), band(250, 2200), band(2200, rate / 2 + 1))
+    # Log-spaced frequency bars; one FFT powers both the headline and planet.
+    energy = np.bincount(indices, weights=power, minlength=BANDS) / total
+    bars = np.minimum(1., amp * np.sqrt(np.maximum(energy, 0.)) * 2.4)
+    return (amp, band(0, 250), band(250, 2200), band(2200, rate / 2 + 1)) + tuple(map(float, bars))
+
+
+def audio_levels(buffer):
+    return audio_features(buffer)[:4]
 
 
 class WaveMeter(QObject):
@@ -81,7 +99,7 @@ class WaveMeter(QObject):
         self.reset()
 
     def reset(self):
-        self.last = _ZERO
+        self.last = _SILENT
         self.at = 0.
         self.count = 0
 
@@ -94,7 +112,7 @@ class WaveMeter(QObject):
         if not self.enabled:
             return
         try:
-            self.last = audio_levels(buffer)
+            self.last = audio_features(buffer)
             self.at = time.monotonic()
             self.count += 1
         except (TypeError, ValueError, BufferError, OverflowError):
@@ -104,4 +122,9 @@ class WaveMeter(QObject):
     def levels(self):
         if not self.enabled or time.monotonic() - self.at > .35:
             return list(_ZERO)
-        return list(self.last)
+        return list(self.last[:4])
+
+    def spectrum(self):
+        if not self.enabled or time.monotonic() - self.at > .35:
+            return [0.] * BANDS
+        return list(self.last[4:])

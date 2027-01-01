@@ -1,5 +1,6 @@
 import QtQuick
 import QtMultimedia
+import QtQuick.Window
 
 // Програвач списку пісень: грає й на інших вкладках, керують ним «Плеєр» і смужка в меню
 Item {
@@ -13,7 +14,7 @@ Item {
     property int fails: 0
     readonly property var track: at >= 0 && order[at] !== undefined ? list[order[at]] : null
     readonly property bool playing: mp.playing
-    readonly property bool waveVisible: App.page === "player" && backend.shown && !App.info.pin && Theme.pulse && Theme.motion && !Theme.lite
+    readonly property bool waveVisible: ((App.page === "player" && Theme.pulse) || App.page === "standby") && backend.shown && (!Window.window || Window.window.visibility !== Window.Minimized) && !App.info.pin && Theme.motion && !Theme.lite
     readonly property bool waveRunning: waveVisible && playing
     function configureWave() { if (mp && typeof mp.audioBufferOutput !== "undefined") mp.audioBufferOutput = waveVisible ? backend.waveOutput() : null }
     onWaveVisibleChanged: configureWave()

@@ -28,7 +28,7 @@ def run(folder):
     tgbot_lite.install()
     import appsettings
     import bridge
-    from wavemeter import audio_levels
+    from wavemeter import audio_levels, audio_features
 
     fmt = QAudioFormat()
     fmt.setSampleRate(48000)
@@ -48,6 +48,11 @@ def run(folder):
     assert low[1] > .5 and low[3] < .1
     assert hi[3] > .5 and hi[1] < .1
     assert levels(80,600)[0] < low[0]/2
+    b=QAudioBuffer(QByteArray(pcm(80,16000)),fmt)
+    f=audio_features(b)
+    assert len(f)==28 and max(f[4:12])>.3 and max(f[16:])<.05
+    high=audio_features(QAudioBuffer(QByteArray(pcm(4000,16000)),fmt))
+    assert max(high[16:])>.3 and max(high[4:12])<.05
     # WAV alternates silence, quiet mid then strong bass and highs.
     path=folder/"tone.wav"
     segments=[(80,0),(440,700),(80,20000),(4000,15000),(80,0)]
@@ -60,6 +65,8 @@ def run(folder):
     old=bridge.info
     bridge.info=lambda:dict(old(),setup=False,news=[],start="player",memory=False,upd=None)
     bridge.rail=lambda:{"ok":False}
+    import standbystudio
+    standbystudio.handle=lambda _:{"ok":False}
     bridge.PLAY=folder/"play"
     br=bridge.Bridge()
     engine=QQmlApplicationEngine()
@@ -96,7 +103,11 @@ def run(folder):
         until(lambda:canvas.property("amp")>.12 and canvas.property("phase")>0)
         js("App.deck.pause()")
         until(lambda:not js("App.deck.waveRunning"))
-        assert br.waveLevels()==[0.,0.,0.,0.] and canvas.property("phase")==0
+        assert br.waveLevels()==[0.,0.,0.,0.]
+        frozen=canvas.property("phase")
+        end=time.monotonic()+.15
+        while time.monotonic()<end:app.processEvents();time.sleep(.01)
+        assert canvas.property("phase")==frozen
         js("App.deck.seek(.45)")
         js("App.deck.play()")
         until(lambda:br.waveLevels()[1]>.5)
@@ -106,6 +117,19 @@ def run(folder):
         js("App.go('notes')")
         until(lambda:not js("App.deck.waveRunning"))
         assert br.waveLevels()==[0.,0.,0.,0.] and js("App.deck.playing")
+        js("App.go('standby')")
+        until(lambda:js("App.deck.waveRunning"))
+        planet=win.findChild(QQuickItem,"standbyGlobe")
+        until(lambda:planet and planet.property("musicMix")>.45)
+        until(lambda:max(planet.property("musicBands").toVariant())>.2)
+        crown=win.findChild(QQuickItem,"musicCrown")
+        assert crown and crown.isVisible()
+        if os.environ.get("MLF_PLANET_SCREENSHOT"):
+            win.grabWindow().save(os.environ["MLF_PLANET_SCREENSHOT"])
+        js("App.deck.pause()")
+        until(lambda:planet.property("musicMix")<.04)
+        js("App.deck.seek(.45)");js("App.deck.play()")
+        until(lambda:planet.property("musicMix")>.3)
         js("App.go('player')")
         until(lambda:js("App.deck.waveRunning"))
         appsettings.put(lite_mode=True)
@@ -114,7 +138,7 @@ def run(folder):
         assert br.waveLevels()==[0.,0.,0.,0.]
         js("App.deck.close()")
         assert not warnings,warnings
-        print("OK: real audio-buffer playback, tone-dependent amplitude/bands, seek, pause, navigation, lite mode.")
+        print("OK: real audio, smooth header, frequency bands, standby crown, seek, pause, navigation, lite mode.")
     finally:
         br._pool.waitForDone(4000)
         engine.deleteLater()

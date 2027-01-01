@@ -6,6 +6,7 @@ import QtQuick.Shapes
 // Коліщатко наближає: з'являються кордони, області й міста (карту регіону завантажує лише тоді). На слабкій відеокарті сама зменшує деталізацію.
 Item {
     id: g
+    objectName: "standbyGlobe"
     property real cx: width / 2
     property real cy: height / 2
     property real base: 300                  // радіус без наближення
@@ -22,6 +23,11 @@ Item {
     property real lat: 28
     property var pin: App.pref("globe_home", [30.5, 50.4])
     property string wave                     // хвиля наступної пісні (картинка 180×1)
+    readonly property bool musicPlaying: !!App.deck && App.deck.waveRunning && !g.still && !g.flat && !Theme.lite && g.zoom < 1.8
+    property real musicMix: 0
+    property var musicBands: Array(24).fill(0)
+    function resetMusic() { musicMix=0; musicBands=Array(24).fill(0) }
+    onMusicPlayingChanged: if (g.still || g.flat || Theme.lite || g.zoom >= 1.8) resetMusic()
     property real part: 0                    // скільки лишилось до поста: 1 — увесь проміжок, 0 — час настав
     property bool alive: false               // чи є наступний пост
     property real burst: -99                 // коли (за t) вийшов останній пост — спалах
@@ -104,7 +110,7 @@ Item {
     }
     // відеокарта не прийняла шейдер — проста куля, щоб екран не був порожнім
     Shape {
-        anchors.fill: parent; visible: fx.status === ShaderEffect.Error; preferredRendererType: Shape.CurveRenderer
+        anchors.fill: parent; visible: GraphicsInfo.api === GraphicsInfo.Software || fx.status === ShaderEffect.Error; preferredRendererType: Shape.CurveRenderer
         ShapePath { strokeWidth: -1
             fillGradient: RadialGradient { centerX: g.cx + g.radius * .3; centerY: g.cy - g.radius * .25; focalX: centerX; focalY: centerY; centerRadius: g.radius * 1.3
                 GradientStop { position: 0; color: Theme.night } GradientStop { position: .62; color: Theme.coal } GradientStop { position: 1; color: Theme.ash } }
@@ -127,6 +133,18 @@ Item {
             if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; if (g.zoom > 1.05) lag = -1; else lag = av > 62 ? lag + 1 : Math.min(lag, 0)
                 if (lag >= 2 && !backend.keepQuality) { lag = 0; if (g.quality > .5) g.quality = Math.max(.5, g.quality * .78); else g.still = true } } }
             last = now; g.t += dt / 1000
+            if (g.musicPlaying || g.musicMix > .002) {
+                const raw = g.musicPlaying ? backend.waveSpectrum() : Array(24).fill(0)
+                const out = []
+                const blend = 1 - Math.exp(-dt / (g.musicPlaying ? 130 : 240))
+                g.musicMix += ((g.musicPlaying ? 1 : 0) - g.musicMix) * blend
+                for (let i = 0; i < 24; i++) {
+                    const a = g.musicBands[i], b = Number(raw[i] || 0)
+                    out.push(a + (b - a) * (1 - Math.exp(-dt / (b > a ? 65 : 230))))
+                }
+                g.musicBands = out
+                if (!g.musicPlaying && g.musicMix < .003) g.resetMusic()
+            }
             if (drag.pressed) { idle = now; return }
             if (Math.abs(g.vx) > .002 / g.zoom) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0

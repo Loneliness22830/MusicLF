@@ -613,6 +613,10 @@ class Bridge(QObject):
     def waveLevels(self):
         return self._wave_meter.levels() if self._wave_meter is not None else [0., 0., 0., 0.]
 
+    @Slot(result="QVariantList")
+    def waveSpectrum(self):
+        return self._wave_meter.spectrum() if self._wave_meter is not None else [0.] * 24
+
     @Slot(str, result=str)
     def play(self, url):
         """Пісня чи відео для програвача — копія в тимчасовій папці: відкритий файл Windows не дає ні перейменувати,
