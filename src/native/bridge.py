@@ -21,7 +21,7 @@ import frame
 log = get_logger()
 PREFS = BASE / "native_ui.json"
 PLAY = Path(tempfile.gettempdir()) / "musiclf_play"
-READY = ("today", "new", "batch", "files", "queue", "player", "ads", "moderator", "notes", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
+READY = ("today", "new", "batch", "files", "queue", "player", "ads", "questions", "moderator", "notes", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
 START = time.time()
 _FILE = re.compile(r"^/f/([\w-]{8,40})/\w+$")
 
@@ -293,6 +293,19 @@ def _service(name):
         import online
 
         return online.handle
+    if name == "qd":
+        import questionstudio
+
+        def daily(data):
+            paths = data.pop("paths", None)
+            if paths and data.get("op") == "act" and data.get("a") == "q_bg_load":
+                p = Path(paths[0])
+                if not p.is_file() or p.stat().st_size > 25 * 1024 ** 2:
+                    return {"ok":False,"msg":"Файл не відкрився або перевищує 25 МБ."}
+                data["data"] = base64.b64encode(p.read_bytes()).decode()
+            return questionstudio.handle(data)
+
+        return daily
     if name == "ss":
         import settingsstudio
 

@@ -8,10 +8,33 @@ QtObject {
     property bool foreground: backend.shown
     onForegroundChanged: if (foreground) refresh()
     property int seq: 0
+    property int questionRev: 0
+    // Coalescing writer lives beyond the editor page, so even the last edit is
+    // saved when another tab opens or the window is hidden.
+    property var questionPending: ({})
+    property bool questionSaving: false
+    readonly property bool questionBusy: questionSaving || Object.keys(questionPending).length > 0
+    signal questionSaved(var response)
+    property Timer questionTimer: Timer { interval: 160; onTriggered: app.flushQuestions() }
+    function questionPatch(patch) {
+        questionPending=Object.assign({},questionPending,patch)
+        if (!questionTimer.running) questionTimer.start()
+    }
+    function flushQuestions() {
+        if (questionSaving || !Object.keys(questionPending).length) return
+        questionSaving=true
+        const batch=questionPending
+        questionPending=({})
+        call("qd",{op:"patch",values:batch,revision:++questionRev},r=>{
+            questionSaving=false
+            if (Object.keys(questionPending).length) flushQuestions()
+            else questionSaved(r)
+        })
+    }
     property string page: ""
     property var hist: []
     property var info: backend.info
-    readonly property var ready: ({standby: "Standby.qml", queue: "Queue.qml", today: "Today.qml", "new": "New.qml", batch: "Batch.qml", files: "Files.qml", player: "Player.qml", history: "History.qml", notes: "Notes.qml", moderator: "Moderator.qml", ads: "Ads.qml", settings: "Settings.qml"})   // вкладки, які вже є тут
+    readonly property var ready: ({standby: "Standby.qml", queue: "Queue.qml", today: "Today.qml", "new": "New.qml", batch: "Batch.qml", files: "Files.qml", player: "Player.qml", history: "History.qml", notes: "Notes.qml", moderator: "Moderator.qml", ads: "Ads.qml", questions: "QuestionStudio.qml", settings: "Settings.qml"})   // вкладки, які вже є тут
     signal askSetup(string only)             // майстер: "" — увесь, "tg" — лише вхід у Telegram-акаунт
     signal askUpdate()                       // вікно «Є нова версія»
     signal toast(string text, string kind)

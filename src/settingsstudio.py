@@ -89,6 +89,10 @@ def _native(sections):
             if c["fields"] or c["custom"]:
                 cards.append(c)
         out.append(dict(s, cards=cards))
+    content = next(s for s in out if s["id"] == "content")
+    content["cards"] = [card("Питання дня", "Окремий конструктор у головному меню: живий перегляд, оформлення та розклад.", custom="qstudio")] + [
+        c for c in content["cards"] if c.get("custom") not in ("qarm", "qbg", "qnow") and not any(f["key"].startswith("q_") for f in c["fields"])
+    ]
     look = next(s for s in out if s["id"] == "look")
     look["desc"] = "Стиль, тема, колір, масштаб і рух."
     for c in look["cards"]:
@@ -105,11 +109,71 @@ def schema():
     return _native(_schema()) if CTX["native"] else _schema()
 
 
+def question_cards(settings=None):
+    """Single schema for standalone native question editor and legacy panel."""
+    import questions
+    import questiondesign as QD
+    S = settings if settings is not None else A.load()
+    q_targets = dict(questions.TARGETS)
+    if not S.get("test_channel") and S["q_target"] != "test":
+        q_targets.pop("test", None)
+    return [
+             card("💭 Питання дня · розклад", "Приватне надсилання, основний канал, тестовий канал або обидва. Публікацію в канал потрібно окремо підтвердити.", custom="qarm", fields=[
+                 f("q_enabled", "sw", "Автоматично надсилати за розкладом"),
+                 f("q_target", "seg", "Куди надсилати", options=opts(q_targets)),
+                 f("q_times", "times", "Час надсилання (до 8 на день)", "Після сну ПК старі питання пачкою не надсилаються."),
+                 f("q_silent", "sw", "Надсилати без звукового сповіщення"),
+             ]),
+             card("Джерело та генерація питань", "Вибери спосіб добору й жанри. Список можна доповнювати своїми питаннями.", fields=[
+                 f("q_source", "seg", "Джерело", options=opts({"cycle":"Бібліотека без повторів","random":"Випадкове","custom":"Лише власні","mixed":"Бібліотека + власні"})),
+                 f("q_genres", "multi", "Жанри", show="q_source~cycle,random,mixed", options=opts(questions.GENRES)),
+                 f("q_custom", "area", "Власні питання", "Кожне з нового рядка, до 300 запитань.", rows=5, show="q_source~custom,mixed"),
+             ]),
+             card("Формат і розмір", "Фото має вибраний розмір; GIF до 720 пікселів за довшою стороною; стікер — 512×512 із прозорими кутами.", fields=[
+                 f("q_format", "seg", "Формат повідомлення", options=opts(QD.FORMATS)),
+                 f("q_size", "sel", "Співвідношення сторін", show="q_format~photo,gif", options=opts({"square720":"720 × 720","square1080":"1080 × 1080","portrait":"1080 × 1350","story":"1080 × 1920","landscape":"1280 × 720","wide":"1920 × 1080","custom":"Власний розмір"})),
+                 f("q_width","num","Ширина",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
+                 f("q_height","num","Висота",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
+                 f("q_gif_seconds","num","Тривалість GIF",min=2,max=5,step=1,unit="с",show="q_format=gif"),
+                 f("q_gif_fps","num","Кадрів за секунду",min=4,max=8,step=1,unit="fps",show="q_format=gif"),
+                 f("q_animation","seg","Анімація GIF",show="q_format=gif",options=opts(QD.ANIMATIONS)),
+                 f("q_fallback","sw","Якщо медіа не вдалося створити або Telegram явно відхилив — надіслати текст",show="q_format~photo,gif,sticker"),
+             ]),
+             card("Оформлення картки", "Обери стиль, палітру, власне тло та деталі. Зміни видно в попередньому перегляді.", custom="qbg", fields=[
+                 f("q_style","seg","Стиль",show="q_format~photo,gif,sticker",options=opts(QD.STYLES)),
+                 f("q_palette","seg","Палітра",show="q_format~photo,gif,sticker",options=opts({"preset":"Палітра стилю","theme":"Акцент програми","custom":"Власні кольори"})),
+                 f("q_bg_color","text","Колір тла (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_text_color","text","Колір тексту (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_accent","text","Акцент (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_use_bg","sw","Власне зображення як тло",show="q_format~photo,gif,sticker"),
+                 f("q_bg_dim","range","Затемнення / тонування тла",min=0,max=90,step=5,unit="%",show="q_format~photo,gif,sticker&q_use_bg"),
+                 f("q_border","sw","Рамка",show="q_format~photo,gif,sticker"),
+                 f("q_decor","range","Інтенсивність декоративних елементів",min=0,max=100,step=5,unit="%",show="q_format~photo,gif,sticker"),
+             ]),
+             card("Текст, заголовок і підпис", "Розмір шрифту підлаштовується під довжину питання; власний текст можна редагувати перед відправленням.", fields=[
+                 f("q_align","seg","Вирівнювання",show="q_format~photo,gif,sticker",options=opts({"left":"Ліворуч","center":"По центру"})),
+                 f("q_weight","seg","Шрифт",show="q_format~photo,gif,sticker",options=opts({"bold":"Жирний","normal":"Звичайний"})),
+                 f("q_font_scale","range","Розмір тексту",min=70,max=140,step=5,unit="%",show="q_format~photo,gif,sticker"),
+                 f("q_margin","range","Відступи",min=6,max=16,step=1,unit="%",show="q_format~photo,gif,sticker"),
+                 f("q_header","sw","Показувати заголовок",show="q_format~photo,gif,sticker"),
+                 f("q_title","text","Заголовок",show="q_format~photo,gif,sticker&q_header"),
+                 f("q_genre","sw","Додати назву жанру",show="q_format~photo,gif,sticker"),
+                 f("q_footer","sw","Показувати підпис на картці",show="q_format~photo,gif,sticker"),
+                 f("q_brand","text","Текст підпису", "Порожньо — підпис каналу.",show="q_format~photo,gif,sticker&q_footer"),
+                 f("q_caption","area","Підпис під фото / GIF", "Необов’язково: {question}, {genre}, {brand}. Стікер не підтримує підпис.",show="q_format~photo,gif",rows=2),
+             ]),
+             card("Попередній перегляд", "Примірка нічого не надсилає й не витрачає чергове питання. Надсилається тільки той варіант, який ти переглянув і підтвердив.",custom="qnow"),
+    ]
+
+
+def question_keys():
+    return {field["key"] for c in question_cards() for field in c["fields"]}
+
+
+
 def _schema():
     import captions
     import future_style
-    import questions
-    import questiondesign as QD
     import theme
     import videosound
     import videotools as vt
@@ -123,9 +187,6 @@ def _schema():
     for m, k in ((days, "channel_delete_days"), (keep, "archive_keep_days"), (comp, "archive_compress_days"), (vid, "archive_video_days")):
         if S[k] not in m:
             m[S[k]] = f"{S[k]} днів"
-    q_targets = dict(questions.TARGETS)
-    if not S.get("test_channel") and S["q_target"] != "test":
-        q_targets.pop("test", None)
     pages = [[k, A.PAGES[k]] for k in A.PAGE_KEYS if k != "settings"]
     return [
         {"id": "home", "icon": "◎", "title": "Огляд", "desc": "Що налаштовано, а що ні — і швидкі перемикачі.",
@@ -298,51 +359,7 @@ def _schema():
          ]},
         {"id": "content", "icon": "💭", "title": "Для каналу", "desc": "Що програма сама публікує, крім пісень.",
          "cards": [
-             card("💭 Питання дня · розклад", "Приватне надсилання, основний канал, тестовий канал або обидва. Публікацію в канал потрібно окремо підтвердити.", custom="qarm", fields=[
-                 f("q_enabled", "sw", "Автоматично надсилати за розкладом"),
-                 f("q_target", "seg", "Куди надсилати", options=opts(q_targets)),
-                 f("q_times", "times", "Час надсилання (до 8 на день)", "Після сну ПК старі питання пачкою не надсилаються."),
-                 f("q_silent", "sw", "Надсилати без звукового сповіщення"),
-             ]),
-             card("Джерело та генерація питань", "Вибери спосіб добору й жанри. Список можна доповнювати своїми питаннями.", fields=[
-                 f("q_source", "seg", "Джерело", options=opts({"cycle":"Бібліотека без повторів","random":"Випадкове","custom":"Лише власні","mixed":"Бібліотека + власні"})),
-                 f("q_genres", "multi", "Жанри", show="q_source~cycle,random,mixed", options=opts(questions.GENRES)),
-                 f("q_custom", "area", "Власні питання", "Кожне з нового рядка, до 300 запитань.", rows=5, show="q_source~custom,mixed"),
-             ]),
-             card("Формат і розмір", "Фото має вибраний розмір; GIF до 720 пікселів за довшою стороною; стікер — 512×512 із прозорими кутами.", fields=[
-                 f("q_format", "seg", "Формат повідомлення", options=opts(QD.FORMATS)),
-                 f("q_size", "sel", "Співвідношення сторін", show="q_format~photo,gif", options=opts({"square720":"720 × 720","square1080":"1080 × 1080","portrait":"1080 × 1350","story":"1080 × 1920","landscape":"1280 × 720","wide":"1920 × 1080","custom":"Власний розмір"})),
-                 f("q_width","num","Ширина",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
-                 f("q_height","num","Висота",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
-                 f("q_gif_seconds","num","Тривалість GIF",min=2,max=5,step=1,unit="с",show="q_format=gif"),
-                 f("q_gif_fps","num","Кадрів за секунду",min=4,max=8,step=1,unit="fps",show="q_format=gif"),
-                 f("q_animation","seg","Анімація GIF",show="q_format=gif",options=opts(QD.ANIMATIONS)),
-                 f("q_fallback","sw","Якщо медіа не вдалося створити або Telegram явно відхилив — надіслати текст",show="q_format~photo,gif,sticker"),
-             ]),
-             card("Оформлення картки", "Обери стиль, палітру, власне тло та деталі. Зміни видно в попередньому перегляді.", custom="qbg", fields=[
-                 f("q_style","seg","Стиль",show="q_format~photo,gif,sticker",options=opts(QD.STYLES)),
-                 f("q_palette","seg","Палітра",show="q_format~photo,gif,sticker",options=opts({"preset":"Палітра стилю","theme":"Акцент програми","custom":"Власні кольори"})),
-                 f("q_bg_color","text","Колір тла (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
-                 f("q_text_color","text","Колір тексту (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
-                 f("q_accent","text","Акцент (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
-                 f("q_use_bg","sw","Власне зображення як тло",show="q_format~photo,gif,sticker"),
-                 f("q_bg_dim","range","Затемнення / тонування тла",min=0,max=90,step=5,unit="%",show="q_format~photo,gif,sticker&q_use_bg"),
-                 f("q_border","sw","Рамка",show="q_format~photo,gif,sticker"),
-                 f("q_decor","range","Інтенсивність декоративних елементів",min=0,max=100,step=5,unit="%",show="q_format~photo,gif,sticker"),
-             ]),
-             card("Текст, заголовок і підпис", "Розмір шрифту підлаштовується під довжину питання; власний текст можна редагувати перед відправленням.", fields=[
-                 f("q_align","seg","Вирівнювання",show="q_format~photo,gif,sticker",options=opts({"left":"Ліворуч","center":"По центру"})),
-                 f("q_weight","seg","Шрифт",show="q_format~photo,gif,sticker",options=opts({"bold":"Жирний","normal":"Звичайний"})),
-                 f("q_font_scale","range","Розмір тексту",min=70,max=140,step=5,unit="%",show="q_format~photo,gif,sticker"),
-                 f("q_margin","range","Відступи",min=6,max=16,step=1,unit="%",show="q_format~photo,gif,sticker"),
-                 f("q_header","sw","Показувати заголовок",show="q_format~photo,gif,sticker"),
-                 f("q_title","text","Заголовок",show="q_format~photo,gif,sticker&q_header"),
-                 f("q_genre","sw","Додати назву жанру",show="q_format~photo,gif,sticker"),
-                 f("q_footer","sw","Показувати підпис на картці",show="q_format~photo,gif,sticker"),
-                 f("q_brand","text","Текст підпису", "Порожньо — підпис каналу.",show="q_format~photo,gif,sticker&q_footer"),
-                 f("q_caption","area","Підпис під фото / GIF", "Необов’язково: {question}, {genre}, {brand}. Стікер не підтримує підпис.",show="q_format~photo,gif",rows=2),
-             ]),
-             card("Попередній перегляд", "Примірка нічого не надсилає й не витрачає чергове питання. Надсилається тільки той варіант, який ти переглянув і підтвердив.",custom="qnow"),
+             *question_cards(S),
              card("📊 Підсумок тижня", "Топ-5 пісень тижня картинкою, а під нею — пости, перегляди й підписники.", custom="weekly", fields=[
                  f("week_sum_on", "sw", "Надсилати підсумок тижня"),
                  f("week_sum_detail", "sw", "Показувати цифри (перегляди, підписники)", show="week_sum_on"),
@@ -627,7 +644,7 @@ def _allowed():
         for c in sec["cards"]:
             for fl in c["fields"]:
                 keys.add(fl["key"])
-    return keys | {"look", "preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent", "own_accent"}
+    return keys | question_keys() | {"look", "preset", "accent", "bg_style", "tours_seen", "cover_style", "tg_own_accent", "own_accent"}
 
 
 def _bg(label, fn):

@@ -1251,7 +1251,7 @@ def _fingerprint(s):
     return hashlib.sha256(json.dumps(values,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
 
 
-def preview(settings,text=None,genre=None):
+def preview(settings,text=None,genre=None,style_key=None):
     """Render without send or rotation change. One-use preview id binds exact media and settings."""
     import appsettings as A
     import questiondesign
@@ -1262,7 +1262,11 @@ def preview(settings,text=None,genre=None):
         else:
             text=str(text).strip()
             genre=genre if genre in questiondesign.GENRES else "custom"
-        render=questiondesign.render(genre,text,settings)
+        # A random design remains stable while the same draft is being edited.
+        render_settings=settings
+        if settings.get("q_style") == "random" and style_key in questiondesign.STYLES and style_key != "random":
+            render_settings=dict(settings,q_style=style_key)
+        render=questiondesign.render(genre,text,render_settings)
         chats,label,error=target_description(settings)
         stamp=_fingerprint(settings)
         token=secrets.token_urlsafe(20)
@@ -1277,7 +1281,7 @@ def preview(settings,text=None,genre=None):
         pic=render.get("preview")
         uri=("data:image/"+("gif" if render["kind"]=="gif" else "png")+";base64,"+base64.b64encode(pic).decode()) if pic else ""
         return {"ok":True,"id":token,"text":text,"genre":genre,"count":len(choices(settings)),
-                "format":render["kind"],"style":questiondesign.STYLES.get(render["style"],"Текст"),
+                "format":render["kind"],"style":questiondesign.STYLES.get(render["style"],"Текст"),"style_key":render["style"],
                 "width":render["width"],"height":render["height"],"picture":uri,"caption":render.get("caption",""),
                 "target":label,"send_allowed":bool(chats),"target_error":error}
     except Exception as e:

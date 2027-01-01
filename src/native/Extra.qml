@@ -10,7 +10,7 @@ Item {
     readonly property var got: host ? host.got : ({})
     readonly property bool none: !v || !live || (kind === "ab" && !live.ab) || (kind === "spotify" && !v.spotify_enabled) || (kind === "cloud" && !v.cloud_on)
     readonly property bool idle: !!host && !host.doing && !host.job
-    readonly property var map: ({health: cHealth, bot: cBot, testch: cTest, tgacc: cAcc, sigpreview: cSig, capvars: cVars, ab: cAb, profiles: cProf, spotify: cSpot, cover: cCover, covergal: cGal, songtools: cSongs, ffmpeg: cFf, logo: cLogo, notifytest: cNt, digest: cDig, chat: cChat, pair: cPair, qnow: cQ, qarm: cQarm, qbg: cQbg, weekly: cWeek, palette: cPal, looks: cLooks, trash: cTrash, account: cAccount, disk: cDisk, cloud: cCloud, autostart: cAuto, pin: cPin, selfcheck: cCheck, update: cUpd, backup: cBack, move: cMove})
+    readonly property var map: ({health: cHealth, bot: cBot, testch: cTest, tgacc: cAcc, sigpreview: cSig, capvars: cVars, ab: cAb, profiles: cProf, spotify: cSpot, cover: cCover, covergal: cGal, songtools: cSongs, ffmpeg: cFf, logo: cLogo, notifytest: cNt, digest: cDig, chat: cChat, pair: cPair, qstudio: cQStudio, qnow: cQ, qarm: cQarm, qbg: cQbg, weekly: cWeek, palette: cPal, looks: cLooks, trash: cTrash, account: cAccount, disk: cDisk, cloud: cCloud, autostart: cAuto, pin: cPin, selfcheck: cCheck, update: cUpd, backup: cBack, move: cMove})
     function act(a, d, done) { host.run(a, d, done) }
     width: parent ? parent.width : 0; height: !none && ld.item && ld.item.implicitHeight > 0 ? ld.item.implicitHeight + 16 : 0
     Loader { id: ld; y: 8; width: parent.width; active: !!e.host && !!e.live && !!e.v; sourceComponent: e.map[e.kind] || null }
@@ -157,6 +157,9 @@ Item {
         Row { spacing: 8; Txt { height: 32; text: "Відправ своєму боту:"; font.pixelSize: 13 } Rectangle { width: pc.implicitWidth + 24; height: 32; radius: Theme.r(8); color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + e.live.chat.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; tip: "Скопіювати"; onClicked: { backend.copy("/start " + e.live.chat.code); App.toast("Скопійовано", "") } } Btn { text: "Новий код"; kind: "ghost"; enabled: e.idle; onClicked: e.act("pair_new") } }
         Note { text: "Мають доступ: " + (e.live.chat.ids.join(", ") || "нікого") } } }
 
+    Component { id: cQStudio; Column { spacing:9
+        Btn { text:"Відкрити Питання дня"; icon:"questions"; kind:"acc"; onClicked:App.go("questions") }
+    }}
     Component { id: cQarm; Column { spacing:9
         Note { text: e.v.q_target === "chat" ? "Питання надсилатимуться лише у твій чат." : e.v.q_channel_auto ? "Автоматичні публікації в обраний канал дозволені." : "Канал вибрано, але автоматична публікація у нього ще вимкнена. Спочатку перевір оформлення." }
         Ask { visible: e.v.q_target !== "chat"; text: e.v.q_channel_auto ? "Вимкнути автопублікацію в канал" : "Дозволити автопублікацію в канал"; icon: "clock"; ask: e.v.q_channel_auto ? "Вимкнути?" : "Публікувати в обраний канал за розкладом?"; yes:"Так"; onAgreed: e.act("q_arm",{enabled:!e.v.q_channel_auto,confirmed:true}) }

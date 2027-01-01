@@ -99,12 +99,28 @@ def run(folder):
     p=Q.preview(A.load(),text="Питання для обох",genre="custom")
     assert Q.send_preview(p["id"],True)["ok"] and calls[-2][1]==123 and calls[-1][1]=="@main_test_channel"
 
-    # Open real settings section and generate an editable preview locally.
+    # New page service: stale background writes cannot override newer controls,
+    # and the public schedule permission cannot be changed through an ordinary patch.
+    import questionstudio as QS
+    A.put(q_target="main",q_channel_auto=True)
+    assert QS.handle({"op":"patch","revision":2,"values":{"q_target":"chat","q_margin":12}})["ok"]
+    assert not A.load()["q_channel_auto"]
+    assert QS.handle({"op":"patch","revision":1,"values":{"q_margin":8}})["ok"]
+    assert A.load()["q_margin"]==12
+    assert not QS.handle({"op":"patch","revision":3,"values":{"q_channel_auto":True}})["ok"]
+    assert not QS.handle({"op":"patch","revision":3,"values":{"q_accent":"bad"}})["ok"]
+    s=A.put(q_style="random",q_format="photo")
+    p=Q.preview(s,text="Стабільне питання",genre="custom")
+    assert p["ok"] and p["style_key"] in D.STYLES and p["style_key"]!="random"
+    p2=Q.preview(s,text=p["text"],genre=p["genre"],style_key=p["style_key"])
+    assert p2["style_key"]==p["style_key"]
+    QS._REVISIONS.clear()
+    # Open the separate constructor and verify automatic, fixed, exact previews.
     A.put(q_target="main",q_format="photo",q_size="landscape",q_channel_auto=False,ui_motion=False,
-          pin_hash="",start_page="settings",mode_follow=False)
+          pin_hash="",start_page="questions",mode_follow=False)
     app=QApplication([])
     old=bridge.info
-    bridge.info=lambda:dict(old(),setup=False,news=[],start="settings",memory=False,upd=None)
+    bridge.info=lambda:dict(old(),setup=False,news=[],start="questions",memory=False,upd=None)
     bridge.rail=lambda:{"ok":False}
     backend=bridge.Bridge()
     engine=QQmlApplicationEngine()
@@ -131,36 +147,117 @@ def run(folder):
             assert time.monotonic()<deadline,warnings
             app.processEvents();time.sleep(.01)
     try:
-        until(lambda:js("pages.item && pages.item.live && !!pages.item.live.looks"))
-        js('pages.item.open("content")')
-        js('pages.item.jump(pages.item.rows.find(r=>r.card==="qnow"&&!r.field))')
-        until(lambda:visual_find(win.contentItem(),"qPreview"))
+        until(lambda:js("pages.item && pages.item.vals && pages.item.current"))
+        assert js("App.info.pages.some(p=>p.key==='questions')")
         before=len(calls)
-        button=visual_find(win.contentItem(),"qPreview")
-        assert button.isEnabled() and button.isVisible()
-        point=button.mapToScene(QPointF(button.width()/2,button.height()/2)).toPoint()
-        QTest.mouseClick(win,Qt.LeftButton,Qt.NoModifier,point)
-        until(lambda:js("pages.item.got.q && pages.item.got.q.ok"))
-        assert len(calls)==before
-        until(lambda:visual_find(win.contentItem(),"qDraftText"))
-        assert visual_find(win.contentItem(),"qDraftText").property("text")
+        state_before=A.load_state()
         until(lambda:visual_find(win.contentItem(),"qPreviewImage").property("ready"))
-        app.processEvents()
-        if os.environ.get("MLF_QUESTION_SCREENSHOT"):
-            win.grabWindow().save(os.environ["MLF_QUESTION_SCREENSHOT"])
         draft=visual_find(win.contentItem(),"qDraftText")
+        fixed=visual_find(win.contentItem(),"qFixedPreview")
+        scroll=visual_find(win.contentItem(),"qSettingsScroll")
+        assert draft.property("text") and fixed.isVisible()
+        loc=fixed.mapToScene(QPointF(0,0))
+        scroll.setProperty("contentY",300);app.processEvents()
+        assert fixed.mapToScene(QPointF(0,0))==loc
+        first=js("pages.item.result.id")
+        question=draft.property("text")
+        js('pages.item.set("q_size","portrait")')
+        assert not visual_find(win.contentItem(),"qSend").isEnabled()
+        until(lambda:js("pages.item.current && pages.item.result.width===1080 && pages.item.result.height===1350"))
+        assert js("pages.item.result.id")!=first and draft.property("text")==question
+        first=js("pages.item.result.id")
+        # Multiple fast changes must yield only the latest settings, even during rendering.
+        js('pages.item.set("q_style","neon");pages.item.set("q_margin",12);pages.item.set("q_palette","custom");pages.item.set("q_accent","#F0AB12")')
+        until(lambda:js("pages.item.current && pages.item.result.id !== "+repr(first)))
+        assert A.load()["q_style"]=="neon" and A.load()["q_margin"]==12 and A.load()["q_accent"]=="#f0ab12"
+        first=js("pages.item.result.id")
         draft.setProperty("text","Оновлене питання?")
         app.processEvents()
         assert not visual_find(win.contentItem(),"qSend").isEnabled()
-        # Animated GIF is previewable in the real Qt settings component, not just generated on disk.
-        js('pages.item.set("q_format","gif")')
-        until(lambda:js("pages.item.pendingWrites === 0"))
-        js('pages.item.run("q_sample",{fresh:false,text:"Чи є у тебе улюблена пісня?",genre:"music"},(r,h)=>h.keep("q",r))')
-        until(lambda:js("pages.item.got.q && pages.item.got.q.format === 'gif'"))
-        until(lambda:visual_find(win.contentItem(),"qPreviewGif").property("ready"))
+        until(lambda:js("pages.item.current && pages.item.result.text==='Оновлене питання?'"))
+        assert js("pages.item.result.id")!=first
+        assert len(calls)==before and A.load_state()==state_before
+        # The actual text control refreshes before Enter or focus loss, not just via host.set.
+        js('pages.item.jumpToKey("q_title")')
+        knob=visual_find(win.contentItem(),"qKnob_q_title")
+        assert knob is not None
+        def find_input(item):
+            if item.metaObject().className().startswith("QQuickTextInput"):
+                return item
+            for child in item.childItems():
+                found=find_input(child)
+                if found:return found
+            return None
+        field=find_input(knob)
+        assert field is not None
+        field.forceActiveFocus()
+        QTest.keyClick(win,Qt.Key_A,Qt.ControlModifier)
+        for key in (Qt.Key_L,Qt.Key_I,Qt.Key_V,Qt.Key_E,Qt.Key_Space,Qt.Key_T,Qt.Key_I,Qt.Key_T,Qt.Key_L,Qt.Key_E):
+            QTest.keyClick(win,key,Qt.ShiftModifier if key!=Qt.Key_Space else Qt.NoModifier)
+        until(lambda:js("pages.item.current && pages.item.vals.q_title.toLowerCase()==='live title'"))
+        assert field.hasActiveFocus() and A.load()["q_title"].lower()=="live title"
         assert len(calls)==before
+        # Changing menu visibility must not remove the page from the default migrated order.
+        assert "questions" in A.sanitize({"menu_order":["today","settings"]})["menu_order"]
+        # Invalid partial color text blocks send while preserving the last valid color.
+        js('pages.item.set("q_accent","#F")')
+        assert not visual_find(win.contentItem(),"qSend").isEnabled()
+        js('pages.item.set("q_accent","#123456")')
+        until(lambda:js("pages.item.current"))
+        assert A.load()["q_accent"]=="#123456"
+        # Real animated preview, exact sticker/text formats and stable draft through changes.
+        js('pages.item.set("q_format","gif");pages.item.set("q_gif_seconds",2);pages.item.set("q_gif_fps",4)')
+        until(lambda:js("pages.item.current && pages.item.result.format === 'gif'"))
+        until(lambda:visual_find(win.contentItem(),"qPreviewGif").property("ready"))
+        assert js("pages.item.result.text")== "Оновлене питання?"
+        js('pages.item.set("q_format","sticker")')
+        until(lambda:js("pages.item.current && pages.item.result.format === 'sticker'"))
+        until(lambda:visual_find(win.contentItem(),"qPreviewImage").property("ready"))
+        assert js("pages.item.result.width===512 && pages.item.result.height===512")
+        js('pages.item.set("q_format","text")')
+        until(lambda:js("pages.item.current && pages.item.result.format === 'text'"))
+        assert len(calls)==before
+        js('pages.item.set("q_format","photo");pages.item.set("q_size","landscape")')
+        until(lambda:js("pages.item.current && pages.item.result.format === 'photo'"))
+        until(lambda:visual_find(win.contentItem(),"qPreviewImage").property("ready"))
+        # Real confirmation UI: cancel does not send; confirm sends current cached media once.
+        def click(name):
+            b=visual_find(win.contentItem(),name)
+            assert b and b.isEnabled() and b.isVisible(),name
+            QTest.mouseClick(win,Qt.LeftButton,Qt.NoModifier,b.mapToScene(QPointF(b.width()/2,b.height()/2)).toPoint())
+            app.processEvents()
+        click("qSend");click("qCancelSend")
+        assert len(calls)==before
+        click("qSend")
+        token=js("pages.item.result.id")
+        exact=Q.PREVIEWS[token]["render"]["data"]
+        click("qConfirmSend")
+        until(lambda:len(calls)==before+1)
+        assert calls[-1][2]==exact
+        until(lambda:js("pages.item.current"))
+        # New tab and reopen even if last edit had not reached disk.
+        js('pages.item.set("q_margin",11);App.go("settings")')
+        until(lambda:js("!App.questionBusy"))
+        assert A.load()["q_margin"]==11
+        js('App.go("questions")')
+        until(lambda:js("pages.item.current && pages.item.vals.q_margin===11"))
+        assert len(calls)==before+1
+        # Fixed preview and send remain on screen at minimum window size.
+        win.resize(980,640);app.processEvents()
+        fixed=visual_find(win.contentItem(),"qFixedPreview")
+        send=visual_find(win.contentItem(),"qSend")
+        point=send.mapToScene(QPointF(0,send.height()))
+        assert point.y()<=win.height() and point.x()>=0
+        if os.environ.get("MLF_QUESTION_SCREENSHOT"):
+            win.grabWindow().save(os.environ["MLF_QUESTION_SCREENSHOT"])
+        # Top navigation reduces body height; sticky preview still fits.
+        A.put(look="orbit")
+        backend.relook();app.processEvents()
+        until(lambda:js("Theme.nav === 'top'"))
+        send=visual_find(win.contentItem(),"qSend")
+        assert send.mapToScene(QPointF(0,send.height())).y() <= win.height()
         assert not warnings,warnings
-        print("OK: 5 templates, sizes, animated GIF, 512 transparent WebP, private/channel/both, explicit schedule & exact preview, Qt settings.")
+        print("OK: 5 templates, sizes, animated GIF, 512 transparent WebP, private/channel/both, explicit schedule & exact preview, live Qt constructor.")
     finally:
         backend._pool.waitForDone(4000)
         engine.deleteLater()
