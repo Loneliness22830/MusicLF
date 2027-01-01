@@ -70,7 +70,7 @@ Item {
     function keep(name,value) { got=Object.assign({},got,{[name]:value}) }
     function takeStats(r) { if(r && r.stats)stats=r.stats }
     function refreshStats() {
-        if(statsLoading || !vals || pendingWrites || doing || !App.foreground)return
+        if(statsLoading || !vals || pendingWrites || doing || !App.visualActive)return
         const rev=generation
         statsLoading=true
         App.call("qd",{op:"stats"},r=>{statsLoading=false;if(rev===generation && !pendingWrites && !doing)takeStats(r)})
@@ -109,14 +109,14 @@ Item {
         generation++
         confirming=false
         error=""
-        if(App.foreground && vals && !refreshTimer.running) refreshTimer.start()
+        if(App.visualActive && vals && !refreshTimer.running) refreshTimer.start()
     }
     function nextQuestion() {
         sampleNext=true;manualDraft=false;randomKey=""
         invalidate()
     }
     function render() {
-        if(!vals || pendingWrites || rendering || doing || hasInvalid || !App.foreground)return
+        if(!vals || pendingWrites || rendering || doing || hasInvalid || !App.visualActive)return
         if(!sampleNext && (!draft.text.trim() || draft.text.trim().length>500)){
             error="Введи питання від 1 до 500 символів."
             return
@@ -173,8 +173,9 @@ Item {
             q.invalidate()
             if(!r.ok)q.error=r.msg || "Зміни не збережено."
         }
-        function onForegroundChanged() {
-            if(App.foreground && q.vals){q.refreshStats();if(q.pending || !expire.running)q.invalidate()}
+        function onVisualActiveChanged() {
+            if(App.visualActive && q.vals){q.refreshStats();if(q.pending || !expire.running)q.invalidate()}
+            else refreshTimer.stop()
         }
     }
     Connections {
@@ -195,7 +196,7 @@ Item {
         onTriggered:q.render()
     }
     Timer { id:expire;interval:840000;onTriggered:q.invalidate() }
-    Timer { interval:20000;repeat:true;running:App.foreground && !!q.vals;onTriggered:q.refreshStats() }
+    Timer { interval:20000;repeat:true;running:App.visualActive && !!q.vals;onTriggered:q.refreshStats() }
 
     Head {
         x:q.gutter;y:q.compact?12:18;width:q.available

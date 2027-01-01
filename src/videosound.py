@@ -84,7 +84,7 @@ def quiet_track(video, seconds=90):
     if not ff:
         return None
     try:
-        r = media.run_ff([ff, "-hide_banner", "-nostats", "-v", "info", "-t", str(seconds), "-i", str(video), "-vn", "-sn", "-dn",
+        r = media.run_ff([ff, "-hide_banner", "-nostats", "-v", "info", "-filter_threads", "1", "-threads", "1", "-t", str(seconds), "-i", str(video), "-vn", "-sn", "-dn",
                           "-af", "volumedetect", "-f", "null", "-"], 60)
     except Exception:
         return None

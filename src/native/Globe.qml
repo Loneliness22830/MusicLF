@@ -18,8 +18,10 @@ Item {
     property bool flatMap: App.pref("globe_flat", false)
     readonly property bool flat: flatMap && lz < .02      // наближаємо завжди кулю: на ній форми країн не розтягнуті
     property bool day: App.pref("globe_day", false)
-    property bool still: !Theme.motionEnabled
-    readonly property bool decorMotion: Theme.motion && !still && !Theme.eco
+    readonly property bool still: !Theme.motionEnabled
+    readonly property bool decorMotion: Theme.motion && !still && !Theme.eco && qualityStep < 3
+    // At deep zoom synthetic spark animation is zero in the shader.
+    readonly property bool planetMotion: decorMotion && zoom < 2.6
     property real lon: 21
     property real lat: 28
     property var pin: App.pref("globe_home", [30.5, 50.4])
@@ -34,7 +36,7 @@ Item {
         target: App
         function onVisualActiveChanged() {
             if (!App.visualActive) {
-                g.vx = 0; g.hold = null; g.resetMusic()
+                g.vx = 0; g.hold = null; g.resetMusic();g.interacting=false;settleQuality.stop()
                 if (zoomer.running) zoomer.complete()
                 if (fly.running) fly.complete()
                 if (swap.running) swap.complete()
@@ -46,9 +48,55 @@ Item {
     property real burst: -99                 // коли (за t) вийшов останній пост — спалах
     function fire() { if (decorMotion) burst = t }
     property real vx: 0
-    property real quality: 1
-    readonly property real renderScale: Math.min(quality, Theme.highDetail || zoom > 2 ? 1 : Theme.eco ? .50 : .72)
+    // Bound both the shader work and the physical offscreen buffer, even on
+    // HiDPI/fullscreen and while zoomed in. Interaction temporarily uses a
+    // lower tier; after a pause it settles into the user's selected profile.
+    property int qualityStep: 0
+    readonly property real quality: [1.,.82,.66,.50][qualityStep]
+    readonly property bool changingCamera: drag.pressed || zoomer.running || fly.running || Math.abs(vx) > .002/zoom
+    property bool interacting: false
+    onChangingCameraChanged: {
+        if (changingCamera) { settleQuality.stop(); interacting=true }
+        else settleQuality.restart()
+    }
+    Timer { id: settleQuality; interval: 220; onTriggered: g.interacting=false }
+    readonly property real profileScale: Theme.highDetail ? 1. : Theme.eco ? .50 : .72
+    onProfileScaleChanged: {qualityStep=0;slowSamples=0;fastSamples=0;qualityChangedAt=Date.now()}
+    readonly property real pixelBudget: Theme.highDetail ? 1800000 : Theme.eco ? 400000 : 850000
+    readonly property real renderScale: Math.min(profileScale*quality*(interacting ? .76 : 1.), Math.sqrt(pixelBudget/Math.max(1.,width*height*Screen.devicePixelRatio*Screen.devicePixelRatio)))
+    readonly property real shaderQuality: Theme.highDetail && qualityStep===0 && !interacting ? 1. : Theme.eco || qualityStep>=2 || interacting ? .48 : .72
+    readonly property int renderWidth: Math.max(1,Math.round(width*Screen.devicePixelRatio*renderScale/16)*16)
+    readonly property int renderHeight: Math.max(1,Math.round(height*Screen.devicePixelRatio*renderScale/16)*16)
+    property int slowSamples: 0
+    property int fastSamples: 0
+    property real qualityChangedAt: 0
+    function observeLatency(elapsed,budget,now) {
+        if (backend.keepQuality || elapsed <= 0 || budget <= 0) return
+        const ratio=elapsed/budget
+        if (ratio>1.55) { slowSamples+=ratio>3.5?3:1;fastSamples=0 }
+        else {slowSamples=Math.max(0,slowSamples-1);fastSamples=ratio<1.25?fastSamples+1:0}
+        // Upgrade much more slowly than downgrade, to avoid repeated GPU
+        // allocations and stuttering when load fluctuates near a threshold.
+        if (slowSamples>=4 && qualityStep<3 && now-qualityChangedAt>900) {
+            qualityStep++;qualityChangedAt=now;slowSamples=0;fastSamples=0
+        } else if (fastSamples>=100 && qualityStep>0 && !interacting && now-qualityChangedAt>8000) {
+            qualityStep--;qualityChangedAt=now;slowSamples=0;fastSamples=0
+        }
+    }
+    // A severely overloaded idle globe can stop decorative motion completely.
+    // Probe for recovery infrequently, otherwise the quality would stay low
+    // forever after only a temporary slowdown.
+    Timer {
+        interval:12000; repeat:true
+        running:App.visualActive && g.qualityStep>0 && !animationClock.running && !backend.keepQuality
+        onTriggered:if(Date.now()-g.qualityChangedAt>10000&&!g.interacting){
+            g.qualityStep--;g.qualityChangedAt=Date.now();g.fastSamples=0;g.slowSamples=0
+        }
+    }
     property real t: 0
+    property real planetTime: 0
+    readonly property int bodyInterval: Theme.highDetail ? 70 : 180
+
     property real pinX: 0
     property real pinY: 0
     property bool pinSeen: false
@@ -88,11 +136,19 @@ Item {
         return [norm(lon + Math.atan2(x, z1) / rad), Math.asin(Math.max(-1, Math.min(1, y1))) / rad]
     }
 
-    Image { id: map; source: "earth.png"; sourceSize: Theme.eco && !g.detail ? Qt.size(1024,512) : Qt.size(2048,1024); asynchronous: true; mipmap: true; visible: false; cache: false }
-    // докладна карта регіону: лише поки роздивляємось, потім пам'ять звільняється
+    Image { id: map; source: "earth.png"; sourceSize: Theme.eco ? Qt.size(1024,512) : Qt.size(2048,1024); asynchronous: true; mipmap: true; visible: false; cache: false }
+    // Detailed textures load once per visit with zoom hysteresis. Crossing a
+    // threshold repeatedly while scrolling no longer repeatedly decodes PNGs.
     readonly property bool detail: zoom > 1.25
-    Image { id: reg; source: g.detail && App.foreground ? "region.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
-    Image { id: lin; source: g.detail && App.foreground ? "borders.png" : ""; asynchronous: true; visible: false; cache: false }
+    property bool regionLoaded: false
+    readonly property bool regionRequested: zoom > 1.35 && App.foreground
+    onRegionRequestedChanged: {
+        if(regionRequested){unloadRegion.stop();regionLoaded=true}
+        else unloadRegion.restart()
+    }
+    Timer { id: unloadRegion; interval: 1800; onTriggered: if (!g.regionRequested) g.regionLoaded=false }
+    Image { id: reg; source: g.regionLoaded && App.foreground ? "region.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
+    Image { id: lin; source: g.regionLoaded && App.foreground ? "borders.png" : ""; asynchronous: true; mipmap: true; visible: false; cache: false }
     ShaderEffect {
         id: fx
         objectName: "planetShader"
@@ -106,7 +162,8 @@ Item {
         property real uDet: g.detail ? det * Math.max(0, Math.min(1, (g.zoom - 1.3) / 1.1)) : 0
         property color uLine: Theme.nightAccent
         property real uR: g.radius
-        property real uT: g.t
+        property real uT: g.planetTime
+        property real uQuality: g.shaderQuality
         property real uDay: g.day ? 1 : 0
         property real uFlat: g.flat ? 1 : 0
         property real uReady: 0
@@ -120,10 +177,11 @@ Item {
         property vector2d uC: Qt.vector2d(g.cx, height - g.cy)
         property vector2d uRot: Qt.vector2d(g.lon * g.rad, g.lat * g.rad)
         fragmentShader: "globe.frag.qsb"
-        // When unfocused, cache even the full-resolution static planet. UI clocks
-        // can tick without rerunning the expensive globe shader every frame.
-        layer.enabled: visible && (g.renderScale < 1 || !App.visualActive); layer.smooth: true
-        layer.textureSize: Qt.size(Math.round(width * Screen.devicePixelRatio * g.renderScale), Math.round(height * Screen.devicePixelRatio * g.renderScale))
+        // Always cache the planet, even at high detail. The music crown and
+        // time/other controls can repaint independently without rerendering
+        // the expensive surface. No supersized offscreen allocations.
+        layer.enabled: visible; layer.smooth: true
+        layer.textureSize: Qt.size(g.renderWidth,g.renderHeight)
         NumberAnimation on uReady { running: map.status === Image.Ready; from: 0; to: 1; duration: Theme.motion ? 900 : 1; easing.type: Easing.InOutQuad }
     }
     // відеокарта не прийняла шейдер — проста куля, щоб екран не був порожнім
@@ -142,27 +200,31 @@ Item {
 
     Timer {
         id: animationClock
-        // 30 кадрів на секунду вистачає; коли вікно сховане чи згорнуте — не малюємо взагалі
+        // Crown/rotation frames are independent of the expensive planet
+        // twinkle/idle drift. While zoomed, monitor latency and use the same
+        // adaptive quality as the regular view.
         property real last: 0
         property real idle: 0
-        property real sum: 0
-        property int n: 0
-        property int lag: -1
-        interval: g.zoom > 2 && !drag.pressed && g.vx === 0 ? 140 : Theme.highDetail ? 33 : Theme.eco ? 60 : (g.musicPlaying || drag.pressed || g.vx !== 0) ? 42 : 83; repeat: true      // зблизька рухаються лише вогники
-        running: App.visualActive && g.visible && (g.decorMotion || g.musicPlaying || g.musicMix > .002 || g.vx !== 0) && map.status === Image.Ready
-        onRunningChanged: { last = 0; sum = 0; n = 0 }
+        property real lastBody: 0
+        interval: g.changingCamera || g.musicPlaying || g.musicMix>.002 ? (Theme.highDetail ? 33 : Theme.eco ? 66 : 42) + g.qualityStep*9 : g.zoom > 2 ? 180 : Theme.highDetail ? 70 : 100
+        repeat: true
+        running: App.visualActive && g.visible && (g.planetMotion || g.musicPlaying || g.musicMix > .002 || g.changingCamera || g.vx !== 0) && map.status === Image.Ready
+        onRunningChanged: { last=0;lastBody=0;g.slowSamples=0;g.fastSamples=0 }
         onTriggered: {
-            const now = Date.now(), dt = last ? Math.min(100, now - last) : 33
-            if (last) { sum += now - last; if (++n === 30) { const av = sum / 30; n = 0; sum = 0; if (g.zoom > 1.05) lag = -1; else lag = av > interval * 1.8 ? lag + 1 : Math.min(lag, 0)
-                if (lag >= 2 && !backend.keepQuality) { lag = 0; if (g.quality > .5) g.quality = Math.max(.5, g.quality * .78); else g.still = true } } }
-            last = now; if (g.decorMotion) g.t += dt / 1000
+            const now=Date.now(), elapsed=last?now-last:interval, dt=Math.min(100,elapsed)
+            if(last && (g.changingCamera || g.musicPlaying || g.decorMotion)) g.observeLatency(elapsed,interval,now)
+            last=now
+            if (g.decorMotion) g.t += dt / 1000
+            const bodyTick=g.planetMotion && (!lastBody || now-lastBody>=g.bodyInterval+g.qualityStep*40)
+            const bodyDt=lastBody?Math.min(350,now-lastBody):g.bodyInterval
+            if(bodyTick){lastBody=now;g.planetTime=g.t}
             if (g.musicPlaying || g.musicMix > .002) {
-                const raw = g.musicPlaying ? backend.waveSpectrum() : Array(24).fill(0)
+                const raw = g.musicPlaying ? backend.waveSpectrum() : null
                 const out = []
                 const blend = 1 - Math.exp(-dt / (g.musicPlaying ? 130 : 240))
                 g.musicMix += ((g.musicPlaying ? 1 : 0) - g.musicMix) * blend
                 for (let i = 0; i < 24; i++) {
-                    const a = g.musicBands[i], b = Number(raw[i] || 0)
+                    const a = g.musicBands[i], b = Number(raw ? raw[i] || 0 : 0)
                     out.push(a + (b - a) * (1 - Math.exp(-dt / (b > a ? 65 : 230))))
                 }
                 g.musicBands = out
@@ -171,13 +233,13 @@ Item {
             if (drag.pressed) { idle = now; return }
             if (Math.abs(g.vx) > .002 / g.zoom) { g.lon += g.vx * dt; g.vx *= Math.pow(.994, dt); idle = now }
             else { g.vx = 0
-                if (g.decorMotion && now - idle > 9000 && g.lz < .1 && !fly.running) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, dt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, dt / 2600) } }
+                if (bodyTick && now - idle > 9000 && g.lz < .1 && !fly.running && !g.interacting) { g.lon += g.norm(g.pin[0] - 9 + 9 * Math.sin(now / 21000) - g.lon) * Math.min(1, bodyDt / 2600); g.lat += (Math.max(-30, Math.min(34, g.pin[1] * .56)) - g.lat) * Math.min(1, bodyDt / 2600) } }
         }
     }
 
     Item { anchors.fill: parent; opacity: 1 - g.near; visible: opacity > .01
         Crown { g: g }
-        Loader { anchors.fill: parent; active: !Theme.eco && !Theme.lite && GraphicsInfo.api !== GraphicsInfo.Software && g.near < .95; sourceComponent: Beams { g: g; opacity: fx.uReady } } }
+        Loader { anchors.fill: parent; active: !Theme.eco && !Theme.lite && GraphicsInfo.api !== GraphicsInfo.Software; visible: g.near < .95; sourceComponent: Beams { g: g; opacity: fx.uReady } } }
 
     // домашня точка: звідси канал розсилає музику
     Item {
@@ -204,7 +266,14 @@ Item {
         onDoubleClicked: e => { if (g.zoom > 1.3) return g.zoomAt(.9, e.x, e.y); const p = g.geo(e.x, e.y); if (p) { g.pin = [+p[0].toFixed(2), +p[1].toFixed(2)]; App.setPref("globe_home", g.pin) } }
     }
 
-    // міста: створюються, лише коли наблизили
-    Loader { anchors.fill: parent; active: g.zoom > 1.7; onActiveChanged: if (!active) tidy.restart(); sourceComponent: Cities { globe: g } }
-    Timer { id: tidy; interval: 1200; onTriggered: gc() }      // назви 700 міст більше не потрібні
+    // Keep the small city pool across brief threshold crossings; it is
+    // released after the zoom settles out, not during wheel gestures.
+    property bool citiesLoaded: false
+    readonly property bool citiesRequested: zoom>1.7
+    onCitiesRequestedChanged: {
+        if(citiesRequested){unloadCities.stop();citiesLoaded=true}
+        else unloadCities.restart()
+    }
+    Timer{id:unloadCities;interval:1400;onTriggered:if(!g.citiesRequested)g.citiesLoaded=false}
+    Loader { anchors.fill: parent; active: g.citiesLoaded; asynchronous: true; visible:g.citiesRequested; sourceComponent: Cities { globe: g } }
 }

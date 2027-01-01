@@ -4,6 +4,7 @@ import QtMultimedia
 // Звук для відео: обираєш пісню й місце в ній, слухаєш разом із відео, накладаєш
 Item {
     id: l
+    objectName: "soundLab"
     property var video: null
     property var probe: null
     property var items: []
@@ -14,6 +15,10 @@ Item {
     property real a: 0                  // свій відрізок, секунди пісні
     property real b: 0
     property bool busy: false
+    property int audioSerial: 0
+    property bool waitingAudio: false
+    property bool waitingVideo: true
+    property bool wanted: false
     signal closed()
     signal made(var r)
     readonly property real vd: vp.duration > 0 ? vp.duration / 1000 : probe ? probe.dur : 0
@@ -24,19 +29,39 @@ Item {
     readonly property var view: { const q = find.toLowerCase(); return items.filter(x => !q || (x.t + " " + x.a).toLowerCase().includes(q)) }
     function mmss(t) { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + (s < 10 ? "0" : "") + (s % 1 ? s.toFixed(1) : s.toFixed(0)) }
     function parse(v) { const p = String(v).trim().replace(",", ".").split(":"); return p.length > 1 ? Number(p[0]) * 60 + Number(p[1]) : p[0] === "" ? NaN : Number(p[0]) }
-    function take(x) { pick = x; ap.stop(); ap.source = backend.play(x.u); sync = true; if (x.d) { spot(); run() } else ap.play() }
+    function take(x) {
+        const token=++audioSerial
+        pick=x; wanted=true; waitingAudio=true; sync=false
+        ap.stop(); ap.source=""; vp.pause()
+        App.prepareMedia(x.u,u=>{
+            if (!l || token!==audioSerial || !pick || pick.u!==x.u) return
+            waitingAudio=false
+            if (!u) { App.toast("Пісня не відкривається", "error"); return }
+            sync=true; ap.source=u
+            if (x.d) { spot(); if(wanted)run() }
+            else if (wanted) ap.play()
+        }, "soundlab-audio")
+    }
     function spot() { const n = Math.min(vd || 15, d), s = Math.max(0, Math.min(d * .33, d - n)); a = Math.round(s * 10) / 10; b = Math.round((s + n) * 10) / 10 }
     property bool sync: false           // щойно відкрили пісню — стрибнути на потрібне місце, коли завантажиться
-    function run() { if (!pick) return; App.hush(); vp.position = 0; ap.position = off * 1000; ap.play(); vp.play() }
-    function halt() { ap.pause(); vp.pause() }
+    function run() { if (!pick) return; wanted=true; if (waitingAudio || waitingVideo || !String(ap.source)) return; App.hush(); vp.position = 0; ap.position = off * 1000; ap.play(); vp.play() }
+    function halt() { wanted=false; ap.pause(); vp.pause() }
     function setCut(x, y) { const top = vd || d; x = Math.max(0, Math.min(x, d - 1)); y = Math.max(x + 1, Math.min(y, d, x + top)); a = Math.round(x * 10) / 10; b = Math.round(y * 10) / 10 }
-    function put() { halt(); busy = true; ap.source = ""; const x = {op: "addsound", rel: video.rel, snd: pick.id, mode: mode}; if (mode === "custom") { x.start = a; x.end = b } App.call("fv", x, r => { busy = false; if (r.videos) made(r) }) }
+    function put() { halt(); ++audioSerial; waitingAudio=false; sync=false; busy = true; ap.source = ""; const x = {op: "addsound", rel: video.rel, snd: pick.id, mode: mode}; if (mode === "custom") { x.start = a; x.end = b } App.call("fv", x, r => { busy = false; if (r.videos) made(r) }) }
     onModeChanged: { App.setPref("snd_mode", mode); if (pick && on) run() }
-    Component.onCompleted: { App.hush(); App.call("fv", {op: "sounds"}, r => { if (r.ok) { items = r.items; dir = r.sounds_dir } }); vp.source = backend.play(backend.file(App.root(video.rel))) }
+    Component.onCompleted: {
+        App.hush()
+        App.call("fv", {op: "sounds"}, r => { if (r.ok) { items = r.items; dir = r.sounds_dir } })
+        App.prepareMedia(backend.file(App.root(video.rel)),u=>{
+            if (!l) return
+            waitingVideo=false; vp.source=u
+            if (wanted && pick && !waitingAudio) run()
+        }, "soundlab-video")
+    }
 
-    MediaPlayer { id: vp; videoOutput: vo; onMediaStatusChanged: { if (mediaStatus === MediaPlayer.EndOfMedia && l.pick) l.run() } }
+    MediaPlayer { id: vp; videoOutput: vo; onMediaStatusChanged: { if (vp.mediaStatus === MediaPlayer.EndOfMedia && l.pick && l.wanted) l.run() } }
     MediaPlayer { id: ap; audioOutput: AudioOutput { volume: App.vol }
-        onMediaStatusChanged: if (l.sync && (mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia)) { l.sync = false; if (l.b <= l.a || l.b > l.d) l.spot(); l.run() } }
+        onMediaStatusChanged: if (l.sync && (ap.mediaStatus === MediaPlayer.LoadedMedia || ap.mediaStatus === MediaPlayer.BufferedMedia)) { l.sync = false; if (l.b <= l.a || l.b > l.d) l.spot(); if(l.wanted)l.run() } }
     Timer { interval: 100; repeat: true; running: ap.playing; onTriggered: if (l.span > 0 && ap.position / 1000 >= l.off + l.span) ap.pause() }
     Connections { target: App; function onPlaySong() { l.halt() } function onPauseVideos() { l.halt() } }
 

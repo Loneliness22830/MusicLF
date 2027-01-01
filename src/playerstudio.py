@@ -8,7 +8,7 @@ import frame
 
 SOURCES = {"all": "✦ Усе", "queue": "☰ Черга й Telegram", "music": "♫ Папка music", "done": "↺ Опубліковані", "cut": "✂ Для монтажу"}
 WD = ["пн", "вт", "ср", "чт", "пт", "сб", "нд"]
-COVER_LIMIT = 200  # обкладинки готуються для стількох перших пісень (решта — з заставкою)
+COVER_LIMIT = 400  # legacy web view; native requests only viewport covers
 
 
 def _when(dt, now):
@@ -198,11 +198,35 @@ def state(source):
         path = r["path"]
         cut = r["k"] == "cut"
         old = path.stem if cut else montage.old_name(path)
-        out.append({"p": str(path), "u": bs._reg(path), "c": bs._cover(path) if i < 400 else "", "t": r["t"], "a": r["a"], "s": r["s"],
+        out.append({"p": str(path), "u": bs._reg(path), "c": bs._cover(path) if not frame.LAZY["covers"] and i < COVER_LIMIT else "", "t": r["t"], "a": r["a"], "s": r["s"],
                     "d": r["d"], "e8": bool(r["e"]), "k": r["k"], "n": r["n"], "fn": Path(path).name,
                     "o": old if old != r["t"] and (not r["a"] or r["a"].lower() == chan) else "",  # стара назва, якщо з тегів її не видно
                     "m": cut or montage.has(path)})
     return {"ok": True, "src": source, "items": out, "cut": len(montage.songs())}
+
+
+@frame.whole
+def covers(paths):
+    """A bounded batch for visible rows (or the current track). No full-list
+    refresh while one thumbnail is being generated."""
+    import batchstudio as bs
+    from poster import BASE
+    out, pending = {}, []
+    base = BASE.resolve()
+    for name in dict.fromkeys(str(x) for x in (paths or [])[:32]):
+        try:
+            path = Path(name).resolve()
+            if not path.is_file() or path.suffix.lower() not in (".mp3", ".wav", ".m4a", ".ogg", ".flac") or base not in path.parents:
+                out[name] = ""
+                continue
+            ok, url = bs.cover(path, priority=True)
+            if ok:
+                out[name] = url
+            else:
+                pending.append(name)
+        except OSError:
+            out[name] = ""
+    return {"ok": True, "covers": out, "pending": pending}
 
 
 def handle(data):
@@ -211,6 +235,8 @@ def handle(data):
     op, src = data.get("op"), data.get("src") if data.get("src") in SOURCES else "queue"
     if op == "state":
         return state(src)
+    if op == "covers":
+        return covers(data.get("paths"))
     if op == "cut_open":
         import library
         import montage

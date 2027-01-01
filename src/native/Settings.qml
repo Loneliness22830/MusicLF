@@ -153,7 +153,16 @@ Item {
         return f.show.split("&").every(p => { if (p === "@pin") return live.pin; if (p[0] === "!") return !vals[p.slice(1)]; if (p.includes("~")) { const [a, b] = p.split("~"); return b.split(",").includes(String(vals[a])) } if (p.includes("=")) { const [a, b] = p.split("="); return String(vals[a]) === b } return !!vals[p] })
     }
     Component.onCompleted: App.open("ss", null, r => { if (!editVersion) take(r) })
-    Timer { id: poll; interval: 900; onTriggered: { if (!App.foreground) { restart(); return } w.load() } }
+    function pollJob(){
+        if(!App.visualActive || !job)return
+        App.call("ss",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){job=r.job;if(App.visualActive)poll.restart()}
+            else load()
+        })
+    }
+    Timer { id:poll; interval:900; onTriggered:w.pollJob() }
+    Connections { target:App;function onVisualActiveChanged(){if(App.visualActive && w.job)w.pollJob();else poll.stop()} }
     Connections { target: backend
         function onFilesPicked(json) { const p = JSON.parse(json), f = w.file; w.file = ""
             if (f === "accent") w.run("accent", {color: p[0]}); else if (f === "q_bg_load") w.run("q_bg_load",{paths:p}); else if (f === "cover" || f === "logo") w.run(f, {paths: p}, () => { if (f === "cover") w.keep("covers", null) })

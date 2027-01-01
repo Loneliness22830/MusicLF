@@ -4,21 +4,38 @@ import QtMultimedia
 // Перегляд відео поста: грає сам файл, без перетворень
 Item {
     id: v
+    objectName: "videoPlayback"
+    readonly property bool playing: mp.playing
     property string url
     property string poster
-    Component.onCompleted: { mp.source = backend.play(v.url); mp.play() }
-    Connections { target: App; function onPlaySong() { mp.pause() } function onPauseVideos() { mp.pause() } }
+    property bool preparing: true
+    property bool wanted: true
+    property int serial: 0
+    function prepare() {
+        const token=++serial
+        preparing=true; mp.stop(); mp.source=""
+        App.prepareMedia(v.url,u=>{
+            if (!v || token!==serial) return
+            preparing=false
+            if (!u) { App.toast("Відео не відкривається", "error"); return }
+            mp.source=u
+            if (wanted) mp.play()
+        }, "video-preview")
+    }
+    Component.onCompleted: prepare()
+    function halt() { wanted=false; mp.pause() }
+    Connections { target: App; function onPlaySong() { v.halt() } function onPauseVideos() { v.halt() } }
     MediaPlayer {
         id: mp
         videoOutput: out
-        onPlayingChanged: if (playing) App.hush()
+        onPlayingChanged: if (mp.playing) App.hush()
         audioOutput: AudioOutput { id: ao; volume: App.vol }
         onErrorOccurred: (e, text) => { App.toast("Відео не відкривається тут — відкрий папку поста", "error") }
-        onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) { position = 0 }
+        onMediaStatusChanged: if (mp.mediaStatus === MediaPlayer.EndOfMedia) { mp.position = 0 }
     }
     VideoOutput { id: out; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
     HoverHandler { id: hov }
-    TapHandler { onTapped: mp.playing ? mp.pause() : mp.play() }
+    TapHandler { onTapped: { if (v.preparing) v.wanted=!v.wanted; else if (mp.playing) v.halt(); else { v.wanted=true; mp.play() } } }
     Rectangle {
         anchors.centerIn: parent; width: 54; height: 54; radius: Theme.r(27); color: Qt.rgba(0, 0, 0, .55); visible: !mp.playing
         Icon { anchors.centerIn: parent; name: "play"; color: "#fff"; size: 26 }

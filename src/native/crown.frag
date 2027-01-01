@@ -26,15 +26,20 @@ float liveLevel(float i) {
   return .035+.96*mix(liveBand(lo),liveBand(min(23,lo+1)),fract(q));
 }
 float level(float i) { // висота смужки 0…1: хвиля пісні, легке дихання й кільце, що біжить від щойно виданого поста
+  // During live playback, the static waveform texture and its procedural
+  // oscillation make no contribution; avoid both at every rendered bar.
+  if(uMusic >= .997) return liveLevel(i)*uGrow;
   float v = textureLod(tWave, vec2((i + .5) / N, .5), 0.).r;
   v *= .88 + .12 * sin(uT * 1.5 + i * .37) * sin(uT * .7 + i * .13);
   float boom = exp(-uHit * 1.3) * (.35 + .65 * abs(sin(i * .9 + uT * 9.)));
   float scheduled=clamp(v * mix(1., 1.25, exp(-uHit)) + boom * .7, 0., 1.35);
+  if(uMusic <= .003) return scheduled*uGrow;
   return mix(scheduled,liveLevel(i),uMusic)*uGrow;
 }
 void main() {
   vec2 p = (qt_TexCoord0 - .5) * uSize; p.y = -p.y;
   float r = length(p); O = vec4(0.);
+  if (r < uR*.90 || r > uR*1.52 || uGrow<.001) return;
   if (r > uR * 1.03 && r < uR * 1.50) {
     float a = atan(p.x, p.y); if (a < 0.) a += TAU;
     float seg = TAU / N, i = floor(a / seg), w = seg * uR * .28;
@@ -51,9 +56,11 @@ void main() {
     float mask = smoothstep(uR * 1.03, uR * 1.07, r) * (1.-smoothstep(uR * 1.42,uR * 1.50,r));
     O = vec4(col * al + accent * glow * mask, al + glow * mask * .6);
   }
-  // біла крапка — «скільки лишилось»
+  // The scheduled countdown point is not visible while music is playing.
+  if (uOn > .001 && uMusic < .997) {
   float ea = uPart * TAU; vec2 e = vec2(sin(ea), cos(ea)) * uR * 1.09; float q = length(p - e), k = uR * .026;
   float dotA = clamp(.5 - (q - k) / uPx, 0., 1.), halo = exp(-max(q - k, 0.) / (k * .9)) * .45; float s = clamp(dotA + halo * (1. - dotA), 0., 1.) * uOn * uGrow * (1.-uMusic);
   O = O * (1. - s) + vec4(vec3(1.) * s, s);
+  }
   O *= qt_Opacity;
 }

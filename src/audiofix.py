@@ -23,7 +23,10 @@ log = get_logger()
 
 GOOD_RATES = {32000, 44100, 48000}
 _CACHE = {}  # (шлях, розмір, час) -> опис проблеми або ""
-_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+_FLAGS = (subprocess.CREATE_NO_WINDOW | getattr(subprocess,"BELOW_NORMAL_PRIORITY_CLASS",0)) if os.name == "nt" else 0
+_PROBE_SLOTS = threading.BoundedSemaphore(max(1,min(2,(os.cpu_count() or 2)//2)))
+_PROBE_LOCK = threading.Lock()
+_PROBE_FLIGHTS = {}
 
 
 def _tool(name):
@@ -112,34 +115,47 @@ def strip_foreign_id3(path, dest=None):
 
 
 def probe(path):
-    """Опис файлу від ffprobe (словник) або None, якщо ffprobe нема чи він не зміг.
-    Результат пам'ятається між запусками (поки файл не змінився)."""
+    """Cached ffprobe with single-flight for concurrent views and a small
+    dedicated process budget so metadata cannot flood the machine."""
     fp = _tool("ffprobe")
     if not fp:
         return None
+    import memo
+    key = memo.key("probe", path)
+    if key is None:
+        return None
+    hit = memo.raw(key)
+    if hit is not None:
+        return hit
+    with _PROBE_LOCK:
+        event = _PROBE_FLIGHTS.get(key)
+        owner = event is None
+        if owner:
+            event = _PROBE_FLIGHTS[key] = threading.Event()
+    if not owner:
+        event.wait(65)
+        return memo.raw(key)
     try:
-        import memo
-
-        hit = memo.get("probe", path)
+        hit = memo.raw(key)
         if hit is not None:
             return hit
-    except Exception:
-        memo = None
-    out = _probe_raw(fp, path)
-    if out and memo is not None:  # невдалі спроби не запам'ятовуємо: файл міг докопіюватись
-        try:
-            memo.put("probe", path, out)
-        except Exception:
-            pass
-    return out
+        out = _probe_raw(fp, path)
+        if out:
+            memo.raw_put(key, out)
+        return out
+    finally:
+        with _PROBE_LOCK:
+            _PROBE_FLIGHTS.pop(key, None)
+            event.set()
 
 
 def _probe_raw(fp, path):
     try:
-        r = subprocess.run(
-            [fp, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=_FLAGS,
-        )
+        with _PROBE_SLOTS:
+            r = subprocess.run(
+                [fp, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=_FLAGS,
+            )
         return json.loads(r.stdout or "{}") if r.returncode == 0 else {}
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -160,7 +176,8 @@ def _mutagen_length(path):
 
 def duration(path):
     """Тривалість у секундах (для Telegram). 0, якщо не вдалося визначити."""
-    length, _ = _mutagen_length(path)
+    import songinfo
+    length = songinfo.get(path)["d"]
     if length:
         return int(round(length))
     info = probe(path) or {}

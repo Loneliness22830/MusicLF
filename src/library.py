@@ -260,57 +260,37 @@ def _split_name(stem):
     return "", stem.strip()
 
 
-def _song_meta(path, key):
+def _song_meta(path, key, st=None):
     meta = _META.get(key)
     if meta:
         return meta
-    try:
-        import memo
-
-        saved = memo.get("meta", path)
-    except Exception:
-        saved = None
-    if saved and saved.get("dur"):  # без тривалості — перечитуємо (раніше її могли не визначити)
+    import memo
+    memo_key = memo.key_of("meta", path, key[1], key[2])
+    saved = memo.raw(memo_key)
+    if saved and saved.get("dur"):
         import names
-
         saved = dict(saved, artist=names.fix_text(saved.get("artist", "")), title=names.fix_text(saved.get("title", "")))
         _META[key] = saved
         return saved
-    artist, title, dur = "", "", 0
-    try:
-        from mutagen.easyid3 import EasyID3
-
-        tags = EasyID3(str(path))
-        artist = (tags.get("artist") or [""])[0]
-        title = (tags.get("title") or [""])[0]
-    except Exception:
-        pass
-    try:
-        from mutagen.mp3 import MP3
-
-        dur = int(MP3(str(path)).info.length)
-    except Exception:
-        dur = 0
-    if not dur:  # не MP3 усередині, m4a/wav/ogg тощо — інший спосіб, а як ні — ffprobe
+    # The player, sender and library use one metadata reader and cache;
+    # don't parse the same MP3 tag (and its large embedded artwork) twice.
+    import songinfo
+    info = songinfo.get(path, known_stat=st)
+    artist, title, dur = info["a"] or "", info["t"] or "", int(info["d"] or 0)
+    if not dur:
         try:
             import audiofix
-
             dur = int(audiofix.duration(path) or 0)
         except Exception:
             dur = 0
     import names
-
     fa, ft = _split_name(names.clean(Path(path).stem))
     meta = {"artist": names.fix_text((artist or fa).strip()), "title": names.fix_text((title or ft).strip()), "dur": dur}
     if len(_META) > 5000:
         _META.clear()
-    _META[key] = meta
-    try:
-        import memo
-
-        memo.put("meta", path, meta)
-    except Exception:
-        pass
+    if dur:
+        _META[key] = meta
+        memo.raw_put(memo_key, meta)
     return meta
 
 
@@ -437,9 +417,10 @@ def _mtime(path):
 
 def invalidate():
     """Скинути кеш (після того, як файли в папках змінила сама програма)."""
-    _SCAN["t"] = 0.0
-    _SCAN["res"] = None
-    _DUP["key"] = None
+    with _LOCK:
+        _SCAN["t"] = 0.0
+        _SCAN["res"] = None
+        _DUP["key"] = None
 
 
 def scan(now=None, fresh=False):
@@ -448,13 +429,13 @@ def scan(now=None, fresh=False):
     для пісень ще artist, title, dur (секунди)."""
     cached = now is None and not fresh
     vdir, mdir = video_dir(), music_dir()
-    sig = (_mtime(vdir), _mtime(mdir), _mtime(BASE))  # новий файл у папці змінює її час
-    if (cached and _SCAN["res"] is not None and _SCAN["sig"] == sig
-            and time.monotonic() - _SCAN["t"] < SCAN_TTL):
-        return _SCAN["res"]
+    sig = (str(vdir), _mtime(vdir), str(mdir), _mtime(mdir))  # unrelated state/cache writes cannot invalidate music inventory
     now = time.time() if now is None else now
     res = {"videos": [], "songs": [], "busy": [], "dirs": (vdir, mdir)}
     with _LOCK:
+        if (cached and _SCAN["res"] is not None and _SCAN["sig"] == sig
+                and time.monotonic() - _SCAN["t"] < SCAN_TTL):
+            return _SCAN["res"]
         for kind, root, exts in (("video", vdir, VIDEO_EXT), ("song", mdir, MUSIC_EXT)):
             for p, st in _files(root, exts):
                 if now - st.st_mtime < FRESH or st.st_size == 0:
@@ -466,13 +447,13 @@ def scan(now=None, fresh=False):
                     "is8d": kind == "song" and is_8d(p.name),
                 }
                 if kind == "song":
-                    item.update(_song_meta(p, (str(p), st.st_size, st.st_mtime_ns)))
+                    item.update(_song_meta(p, (str(p), st.st_size, st.st_mtime_ns), st))
                 res["videos" if kind == "video" else "songs"].append(item)
-    for k in ("videos", "songs"):
-        res[k].sort(key=lambda i: _natural(i["rel"]))
-    if cached:
-        _SCAN.update(t=time.monotonic(), res=res, sig=sig)
-    return res
+        for k in ("videos", "songs"):
+            res[k].sort(key=lambda i: _natural(i["rel"]))
+        if cached:
+            _SCAN.update(t=time.monotonic(), res=res, sig=sig)
+        return res
 
 
 def future_files():

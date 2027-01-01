@@ -21,6 +21,7 @@ import frame
 log = get_logger()
 PREFS = BASE / "native_ui.json"
 PLAY = Path(tempfile.gettempdir()) / "musiclf_play"
+_PLAY_LOCK = threading.Lock()
 READY = ("today", "new", "batch", "files", "queue", "player", "ads", "questions", "moderator", "notes", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
 START = time.time()
 _FILE = re.compile(r"^/f/([\w-]{8,40})/\w+$")
@@ -348,6 +349,8 @@ class _Job(QRunnable):
             data = json.loads(payload)
             if _locked() and data.get("op") != "pin":
                 out = {"ok": False}
+            elif name == "media" and data.get("op") == "prepare":
+                out = {"ok": True, "url": bridge.play(data.get("url", "")) if bridge.media_current(data) else ""}
             else:
                 out = _urls(_service(name)(data))
                 if (name == "ss" and data.get("op") in ("set", "reset", "act")) or (name == "ob" and data.get("op") in ("use", "finish", "channel")) or (name == "up" and data.get("op") in ("check", "later")):
@@ -423,6 +426,12 @@ class Bridge(QObject):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(5)  # довга дія (стиснення, відправка) не тримає за собою прості запити
         self._pool.setExpiryTimeout(20000)
+        # Slow media preparation must not occupy the UI/data workers.
+        self._media_pool = QThreadPool(self)
+        self._media_pool.setMaxThreadCount(1)
+        self._media_pool.setExpiryTimeout(10000)
+        self._media_guard = threading.Lock()
+        self._latest_media = {}
         self._lock, self._saving = threading.Lock(), None
         self.lookAsked.connect(self.look, Qt.ConnectionType.QueuedConnection)
         try:
@@ -431,6 +440,14 @@ class Bridge(QObject):
             self._prefs = {}
 
         frame.LAZY["covers"] = True  # список не чекає, поки намалюються обкладинки
+        frame.VISUAL_ACTIVE.clear()
+
+    @Slot(bool)
+    def setVisualActive(self, active):
+        if active:
+            frame.VISUAL_ACTIVE.set()
+        else:
+            frame.VISUAL_ACTIVE.clear()
 
     @Property("QVariantList", notify=mediaKeysChanged)
     def registeredMediaKeys(self):
@@ -500,7 +517,23 @@ class Bridge(QObject):
 
     @Slot(str, str, str)
     def call(self, rid, name, payload):
-        self._pool.start(_Job(self, rid, name, payload))
+        if name == "media":
+            try:
+                data = json.loads(payload)
+                owner = data.get("owner")
+                if owner:
+                    with self._media_guard:
+                        self._latest_media[owner] = data.get("nonce")
+            except (ValueError, AttributeError):
+                pass
+            self._media_pool.start(_Job(self, rid, name, payload))
+        else:
+            self._pool.start(_Job(self, rid, name, payload))
+
+    def media_current(self, data):
+        owner = data.get("owner")
+        with self._media_guard:
+            return not owner or self._latest_media.get(owner) == data.get("nonce")
 
     @Slot(result=str)
     def pasteText(self):
@@ -632,8 +665,11 @@ class Bridge(QObject):
 
     @Slot(str, result=str)
     def play(self, url):
-        """Пісня чи відео для програвача — копія в тимчасовій папці: відкритий файл Windows не дає ні перейменувати,
-        ні видалити, а пост із ним може саме виходити в канал. Великі відео граємо напряму."""
+        """Prepare a local media copy in the worker pool, never on QML's UI thread.
+        Publishing/moving the original must not conflict with Windows media locks.
+        Serialize copies and publish complete files atomically."""
+        if not url:
+            return ""
         src = Path(QUrl(url).toLocalFile()).resolve()
         if not src.is_file() or BASE.resolve() not in src.parents:
             return ""
@@ -641,18 +677,44 @@ class Bridge(QObject):
             st = src.stat()
             if st.st_size > 80 * 1024 ** 2:
                 return local(src)
-            PLAY.mkdir(exist_ok=True)
-            dest = PLAY / f"{hashlib.md5(f'{src}|{st.st_mtime_ns}|{st.st_size}'.encode()).hexdigest()[:16]}{src.suffix.lower()}"
-            if not dest.exists():
-                for old in sorted(PLAY.iterdir(), key=lambda p: p.stat().st_mtime)[:-7]:
+            with _PLAY_LOCK:
+                PLAY.mkdir(exist_ok=True)
+                dest = PLAY / f"{hashlib.md5(f'{src}|{st.st_mtime_ns}|{st.st_size}'.encode()).hexdigest()[:16]}{src.suffix.lower()}"
+                if dest.is_file() and dest.stat().st_size == st.st_size:
+                    return local(dest)
+                # Do not let another player see a partly copied file.
+                with tempfile.NamedTemporaryFile(dir=PLAY, prefix=".prepare-", suffix=".tmp", delete=False) as f:
+                    tmp = Path(f.name)
+                try:
+                    shutil.copyfile(src, tmp)
+                    if tmp.stat().st_size != st.st_size:
+                        return local(src) if src.is_file() else ""
+                    os.replace(tmp, dest)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                # Limit disk cache, without removing the copy being returned.
+                entries = []
+                for old in PLAY.iterdir():
+                    if old.name.startswith(".prepare-"):
+                        try:
+                            if time.time()-old.stat().st_mtime>86400:
+                                old.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    elif old != dest:
+                        try:
+                            if old.is_file():
+                                entries.append((old.stat().st_mtime_ns, old))
+                        except OSError:
+                            pass
+                for _, old in sorted(entries, key=lambda x: x[0])[:-7]:
                     try:
                         old.unlink()
                     except OSError:
-                        pass  # саме грає
-                shutil.copyfile(src, dest)
-            return local(dest)
+                        pass  # currently playing (Windows)
+                return local(dest)
         except OSError:
-            return local(src)
+            return local(src) if src.is_file() else ""
 
     @Slot(str, result=str)
     def file(self, path):

@@ -28,6 +28,7 @@ def folder(create=False):
     return d
 
 
+@frame.once()
 def _channel():
     import appsettings as A
 
@@ -78,6 +79,7 @@ def old_name(path):
     return re.sub(r"\s+", " ", _BAD.sub(" ", name)).strip(" .")[:150] or path.stem
 
 
+@frame.once(copy=list)
 def songs():
     """Копії в папці, від найновішої."""
     d = folder()

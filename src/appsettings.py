@@ -376,8 +376,17 @@ def batch_per(settings):
     return "8d" if v not in ("1", "2") else int(v)
 
 
+def _copy_record(value):
+    """JSON scalars are immutable; only copy lists and dictionaries."""
+    out = value.copy()
+    for k, v in value.items():
+        if isinstance(v, (list, dict)):
+            out[k] = copy.deepcopy(v)
+    return out
+
+
 def _defaults():
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
+    return _copy_record(DEFAULTS)
 
 
 def sanitize(raw):
@@ -588,16 +597,16 @@ def load():
     панель викликає load() десятки разів за одне перемальовування."""
     try:
         st_ = frame.stat(SETTINGS_FILE)
-        key = (st_.st_ino, st_.st_mtime_ns, st_.st_size)
+        key = (str(SETTINGS_FILE), st_.st_ino, st_.st_mtime_ns, st_.st_size)
     except OSError:
         key = None
     with _LOCK:
         if key is not None and _LOAD_CACHE.get("key") == key:
-            return copy.deepcopy(_LOAD_CACHE["value"])
+            return _copy_record(_LOAD_CACHE["value"])
     value = sanitize(read_json_safe(SETTINGS_FILE))
     with _LOCK:
         if key is not None:
-            _LOAD_CACHE.update(key=key, value=copy.deepcopy(value))
+            _LOAD_CACHE.update(key=key, value=_copy_record(value))
     return value
 
 
@@ -644,15 +653,50 @@ def in_quiet_hours(s=None, now=None):
 
 
 # ---------- службовий стан (state.json) ----------
+_STATE_CACHE = {}
+
+
 def load_state():
-    return dict(read_json_safe(STATE_FILE))
+    """Avoid repeatedly reading the same large question/history state from disk.
+    Parse cached JSON into an independent value for every caller; never expose
+    shared mutable state or cache a failed/partial read."""
+    try:
+        st = frame.stat(STATE_FILE)
+        key = (str(STATE_FILE), st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    with _LOCK:
+        raw = _STATE_CACHE.get("raw") if key is not None and _STATE_CACHE.get("key") == key else None
+    if raw is not None:
+        return json.loads(raw)
+    try:
+        raw = STATE_FILE.read_bytes()
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            from fsutil import _LAST_GOOD
+            old = _LAST_GOOD.get(str(STATE_FILE))
+            return copy.deepcopy(old) if isinstance(old, dict) else {}
+        # Keep read_json_safe's last good value for transient Windows errors.
+        from fsutil import _LAST_GOOD
+        _LAST_GOOD[str(STATE_FILE)] = value
+    except (OSError, ValueError, UnicodeDecodeError):
+        value = read_json_safe(STATE_FILE)
+        return copy.deepcopy(value) if isinstance(value, dict) else {}
+    if key is not None:
+        with _LOCK:
+            _STATE_CACHE.update(key=key, raw=raw)
+    # The last-good record must not share mutable nested values with callers.
+    return json.loads(raw)
 
 
 def put_state(**kw):
     with _LOCK:
         st = load_state()
+        if STATE_FILE.is_file() and all(k in st and st[k] == v for k, v in kw.items()):
+            return st
         st.update(kw)
         atomic_write_text(STATE_FILE, json.dumps(st, ensure_ascii=False))
+        _STATE_CACHE.clear()
         return st
 
 

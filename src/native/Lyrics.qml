@@ -76,7 +76,7 @@ Item {
     // ---- тло ----
     Card { anchors.fill: parent; radius: Theme.r(16) }
     Item { anchors { fill: parent; margins: 1 } visible: !Theme.invert && !Theme.lite; opacity: Theme.dark ? (ly.kind.cover ? .5 : .3) : .2
-        RoundImg { anchors.fill: parent; radius: Theme.r(15); soft: true; source: ly.track ? ly.track.c : ""; visible: !!ly.track && !!ly.track.c } }
+        RoundImg { anchors.fill: parent; radius: Theme.r(15); soft: true; source: ly.dk ? ly.dk.currentCover : ""; visible: !!ly.dk && !!ly.dk.currentCover } }
     Rectangle { anchors { fill: parent; margins: 1 } visible: !Theme.invert; radius: Theme.r(15); gradient: Gradient { GradientStop { position: 0; color: Theme.a(Theme.card, .25) } GradientStop { position: 1; color: Theme.a(Theme.card, Theme.dark ? .8 : .55) } } }
 
     // ---- шапка ----
@@ -84,7 +84,7 @@ Item {
         id: hd
         x: 22; y: 9; width: parent.width - 36; height: 42
         Row { height: parent.height; spacing: 10; width: parent.width - tools.width - 12; clip: true
-            Rectangle { visible: ly.big; width: 36; height: 36; radius: Theme.r(8); color: Theme.box; RoundImg { anchors.fill: parent; radius: Theme.r(8); source: ly.track ? ly.track.c : "" } }
+            Rectangle { visible: ly.big; width: 36; height: 36; radius: Theme.r(8); color: Theme.box; RoundImg { anchors.fill: parent; radius: Theme.r(8); source: ly.dk ? ly.dk.currentCover : "" } }
             Column { anchors.verticalCenter: parent.verticalCenter; width: parent.width - (ly.big ? 46 : 0)
                 Txt { width: parent.width; text: ly.big && ly.track ? ly.track.t : "Текст"; font.pixelSize: Theme.px(20, 16); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
                 Txt { width: parent.width; visible: !!text; font.pixelSize: 12; color: ly.d && ly.d.loose ? Theme.warnInk : Theme.muted

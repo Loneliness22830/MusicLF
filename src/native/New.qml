@@ -32,7 +32,7 @@ Item {
         if (first || (was && !r.job)) { cap.text = r.caption; typed = false }
         if (was && !r.job) { pickd = null; ask = false; App.refresh(); page.contentY = 0 }
         if (r.job) poll.interval = 600; else if (r.video && !r.video.probe) poll.interval = 900; else poll.interval = 30000
-        poll.restart()
+        if(App.visualActive)poll.restart()
     }
     function add(data) { adding = true; App.freeFiles(); act("add", data, r => adding = false) }
     function create(now) { ask = false; typed = false; later.stop(); App.freeFiles(); act("create", {now: now, add8: add8, style: style, text: cap.text}) }
@@ -47,7 +47,18 @@ Item {
     onAdd8Changed: if (s && !s.job && s.video) act("state")
     Component.onCompleted: act("state")
     Component.onDestruction: if (typed) App.call("np", {op: "caption", text: cap.text})
-    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } if (later.running) restart(); else n.act("state") } }
+    function pollNow(){
+        if(!App.visualActive)return
+        if(later.running){poll.restart();return}
+        if(!s || !s.job){act("state");return}
+        App.call("np",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+            else act("state")
+        })
+    }
+    Timer { id:poll; interval:30000; onTriggered:n.pollNow() }
+    Connections { target:App;function onVisualActiveChanged(){if(App.visualActive && n.s)n.pollNow();else poll.stop()} }
     Timer { id: toEnd; interval: 60; onTriggered: page.contentY = Math.max(0, page.contentHeight - page.height) }
     Timer { id: later; interval: 450; onTriggered: { n.typed = false; n.act("caption", {text: cap.text}) } }
     Connections { target: backend; function onFilesPicked(json) { n.add({paths: JSON.parse(json)}) } }

@@ -34,7 +34,7 @@ Item {
         if (was && !s.job) { fid = ""; App.refresh() }
         load(); fill()
         if (!s.job && s.msg && s.msg.kind === "ok") { App.toast(s.msg.text, ""); s.msg = null; App.call("as", {op: "seen"}) }
-        poll.interval = s.job ? 800 : 30000; poll.restart()
+        poll.interval = s.job ? 800 : 30000; if(App.visualActive)poll.restart()
     }
     function iso(d) { return d.getFullYear() + "-" + App.p2(d.getMonth() + 1) + "-" + App.p2(d.getDate()) + "T" + App.p2(d.getHours()) + ":" + App.p2(d.getMinutes()) }
     function free(from, own) {                 // найближче вікно, де ±30 хв немає інших постів
@@ -86,7 +86,18 @@ Item {
     onFindChanged: if (s) fill()
     Component.onCompleted: act("state")
     Component.onDestruction: flush()
-    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } w.act("state") } }
+    function pollNow(){
+        if(!App.visualActive)return
+
+        if(!s || !s.job){act("state");return}
+        App.call("as",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+            else act("state")
+        })
+    }
+    Timer { id:poll; interval:30000; onTriggered:w.pollNow() }
+    Connections { target:App;function onVisualActiveChanged(){if(App.visualActive && w.s)w.pollNow();else poll.stop()} }
     Timer { id: soon; interval: 250; onTriggered: w.check() }
     Timer { id: save; interval: 600; onTriggered: App.call("as", {op: "draft", form: w.f}) }
     Connections { target: backend; function onFilesPicked(json) { w.photo({paths: JSON.parse(json)}) } }

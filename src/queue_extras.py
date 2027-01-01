@@ -158,8 +158,8 @@ def video_frame_uri(video):
         if key in _FRAMES:
             return _FRAMES[key]
         with media._FF_SLOTS:
-            r = subprocess.run([ff, "-v", "error", "-ss", "1", "-i", str(video), "-frames:v", "1",
-                                "-vf", "scale=480:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
+            r = subprocess.run([ff, "-v", "error", "-filter_threads", "1", "-threads", "1", "-ss", "1", "-i", str(video), "-frames:v", "1",
+                                "-vf", "scale=480:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-threads", "1", "pipe:1"],
                                capture_output=True, timeout=30, creationflags=media.FF_FLAGS)
         uri = "data:image/jpeg;base64," + base64.b64encode(r.stdout).decode() if r.returncode == 0 and r.stdout else ""
         if len(_FRAMES) > 64:

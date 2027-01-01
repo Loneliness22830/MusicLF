@@ -1189,6 +1189,10 @@ def _set(key, value):
 
 def handle(data):
     op = data.get("op")
+    if op == "progress":
+        with _LOCK:
+            return {"ok": True, "job": dict(JOB["job"]) if JOB["job"] else None,
+                    "msg": dict(JOB["msg"]) if JOB["msg"] else None}
     if op == "state":
         return state()
     if op == "seen":

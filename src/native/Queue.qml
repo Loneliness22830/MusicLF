@@ -44,7 +44,7 @@ Item {
         if ((busy || made) && !s.job && s.msg) { App.toast(s.msg.text, s.msg.kind); App.call("qs", {op: "seen"}); if (made && s.msg.id) { unmark(); flt = "all"; sel = s.msg.id; App.setPref("q_sel", sel); show.restart() } made = false }
         if (Object.keys(marks).some(i => !s.items.find(x => x.id === i))) { const m = {}; s.items.forEach(x => { if (marks[x.id]) m[x.id] = true }); marks = m; if (!Object.keys(m).length) unmark() }
         if (s.job) poll.interval = 700; else if (s.items.some(x => x.vpath && !x.probe)) poll.interval = 1600; else poll.interval = 30000
-        poll.restart()
+        if(App.visualActive)poll.restart()
     }
     function dayLabel(k) {
         if (k === "none") return "Без часу — за чергою"
@@ -74,11 +74,22 @@ Item {
         if (n) { choose(n.p.id); list.positionViewAtIndex(rows.indexOf(n), ListView.Contain) }
     }
     onFltChanged: { App.setPref("q_flt", flt); if (s) fill() }
-    onFindChanged: if (s) fill()
+    onFindChanged: searchLater.restart()
+    Timer { id:searchLater; interval:100; onTriggered:if(q.s)q.fill() }
     Component.onCompleted: { App.open("qs", null, r => { if (r.items) take(r) }, r => !App.pref("q_name", "") && (!sel || r.items.some(x => x.id === sel))); forceActiveFocus() }
-    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } if (q.dirty) restart(); else act("state") } }
+    function pollNow(){
+        if(!App.visualActive)return
+        if(dirty){poll.restart();return}
+        if(!s || !s.job){act("state");return}
+        App.call("qs",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+            else act("state")
+        })
+    }
+    Timer { id:poll; interval:30000; onTriggered:q.pollNow() }
     Timer { id: show; interval: 60; onTriggered: { const i = q.rows.findIndex(r => r.p && r.p.id === q.sel); if (i >= 0) list.positionViewAtIndex(i, ListView.Center) } }
-    Connections { target: App; function onRefresh() { if (q.s && !q.dirty) q.act("state") } }
+    Connections { target: App; function onRefresh() { if (App.visualActive && q.s && !q.dirty) q.act("state") } function onVisualActiveChanged(){if(App.visualActive && q.s)q.pollNow();else if(!App.visualActive)poll.stop()} }
     focus: true
     Keys.onDownPressed: move(1)
     Keys.onUpPressed: move(-1)

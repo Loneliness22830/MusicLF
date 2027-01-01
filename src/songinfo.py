@@ -35,21 +35,22 @@ def _read(path):
     return out
 
 
-def get(path):
+def get(path, known_stat=None):
     """-> {"t": назва або None, "a": виконавець або None, "g": жанри, "d": тривалість, "r": частота, "b": бітрейт}."""
     try:
-        st = frame.stat(path)
+        st = frame.stat(path) if known_stat is None else known_stat
     except OSError:
         return NONE
     key = (str(path), st.st_size, st.st_mtime_ns)
     hit = _MEM.get(key)
     if hit is None:
-        hit = memo.get("tags", path)
+        memo_key = memo.key_of("tags", path, st.st_size, st.st_mtime_ns)
+        hit = memo.raw(memo_key)
         if hit is None:
             hit = _read(path)
             if not hit["d"] and hit["t"] is None:  # не прочиталась (зайнята чи ще копіюється) — не запам'ятовуємо
                 return hit
-            memo.put("tags", path, hit)
+            memo.raw_put(memo_key, hit)
         if len(_MEM) > 5000:
             _MEM.clear()
         _MEM[key] = hit

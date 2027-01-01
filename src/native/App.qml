@@ -10,7 +10,13 @@ QtObject {
     property bool foreground: backend.shown
     property bool visualActive: false
     onForegroundChanged: if (foreground) refresh()
+    onVisualActiveChanged: {
+        backend.setVisualActive(visualActive)
+        if (visualActive && Object.keys(retry).length) retryT.start()
+        else if (!visualActive) retryT.stop()
+    }
     property int seq: 0
+    property int mediaSeq: 0
     property int questionRev: 0
     // Coalescing writer lives beyond the editor page, so even the last edit is
     // saved when another tab opens or the window is hidden.
@@ -61,11 +67,25 @@ QtObject {
     property var flying: ({})
     property var kept: ({})
     property int visit: 0                    // скільки разів міняли вкладку: відповідь для закритої вкладки вже не потрібна
-    readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1})
+    readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1, prepare: 1, progress: 1})
     readonly property var whole: ({td: "week", qs: "items", hs: "items", fv: "videos", bs: "videos", pl: "items", sb: "up", ss: "schema"})   // ознака повного стану
     property var retry: ({})
-    property Timer retryT: Timer { interval: 1200; onTriggered: { const q = Object.values(app.retry); app.retry = ({}); q.forEach(x => { if (app.foreground && x.visit === app.visit) app.call(x.service, x.data, x.fn) }) } }
+    property int retryDelay: 1200
+    property Timer retryT: Timer {
+        interval: app.retryDelay
+        onTriggered: {
+            if (!app.visualActive) return
+            const q = Object.values(app.retry); app.retry = ({})
+            app.retryDelay=Math.min(5500,Math.round(app.retryDelay*1.5))
+            q.forEach(x => { if (x.visit === app.visit) app.call(x.service, x.data, x.fn) })
+        }
+    }
+    function resetRetries(){retry=({});retryT.stop();retryDelay=1200}
 
+    function prepareMedia(url, done, owner) {
+        if (!url) { done(""); return }
+        call("media", {op: "prepare", url: String(url), owner: owner || "", nonce: ++mediaSeq}, r => done(r.ok ? r.url || "" : ""))
+    }
     function call(service, data, done) {
         const d = data || {}, json = JSON.stringify(d), key = service + json, w = {fn: done || null, visit: visit, service: service, data: d, key: key, more: []}
         if (reads[d.op]) {
@@ -91,7 +111,8 @@ QtObject {
             for(const k of keys) { size+=kept[k].json.length; if(size>1500000) delete kept[k] }
         }
         for (const x of [w].concat(w.more)) {
-            if (foreground && r.cw && x.fn && (x.data.op === "state" || x.data.op === "post") && x.visit === visit) { retry[x.key] = x; if (!retryT.running) retryT.start() }      // щось іще готується (обкладинки) — допитуємо
+            if (foreground && r.cw && x.fn && (x.data.op === "state" || x.data.op === "post") && x.visit === visit) { retry[x.key] = x; if (visualActive && !retryT.running) retryT.start() }      // щось іще готується (обкладинки) — допитуємо
+            if (!r.cw) { delete retry[x.key]; if (!Object.keys(retry).length) retryDelay=1200 }
             if (x.fn) try { x.fn(r) } catch (e) { if (x.visit === visit) throw e }                               // вкладку вже закрито
         }
     }
@@ -105,15 +126,15 @@ QtObject {
         }
         call(service, Object.assign({op: "state"}, extra || {}), take)
     }
-    property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.retry = ({}); app.retryT.stop(); app.visit++ } } }      // у треї пам'ять не займаємо
+    property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.resetRetries(); app.visit++ } } }      // у треї пам'ять не займаємо
     function pref(k, d) { const v = backend.pref(k); return v === "" ? d : JSON.parse(v) }
     function setPref(k, v) { backend.setPref(k, JSON.stringify(v)) }
     function go(k) {
         if (!k || k === page) return
         if (page) hist = hist.concat([page]).slice(-12)
-        visit++; page = k; stopSounds(); setPref("page", k)
+        visit++; resetRetries(); page = k; stopSounds(); setPref("page", k)
     }
-    function back() { const h = hist.slice(); const k = h.pop(); hist = h; if (k) { visit++; page = k; stopSounds(); setPref("page", k) } }
+    function back() { const h = hist.slice(); const k = h.pop(); hist = h; if (k) { visit++; resetRetries(); page = k; stopSounds(); setPref("page", k) } }
     function root(rel) { return info.base + "/" + rel }          // шлях файлу з папки програми
     function openPost(id) { setPref("q_flt", "all"); setPref("q_sel", id); go("queue") }
     function name(k) { const p = info.pages.find(x => x.key === k); return p ? p.name : k }

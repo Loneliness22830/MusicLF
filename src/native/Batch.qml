@@ -21,17 +21,27 @@ Item {
         const was = s && s.job
         s = r.videos || !s ? r : Object.assign({}, s, r)
         if (sel >= s.items.length) sel = Math.max(0, s.items.length - 1)
-        if (was && !r.job) { act("refresh"); App.refresh() }
+        if (was && !r.job) { if(!r.videos)act("refresh"); App.refresh() }
         if (!s.job && s.msg && s.msg.kind === "ok") { App.toast(s.msg.text, ""); s.msg = null; App.call("bs", {op: "seen"}) }
-        poll.interval = s.job ? 600 : s.items.some(x => x.video && !s.probe[x.video]) ? 1500 : 30000; poll.restart()
+        poll.interval = s.job ? 600 : s.items.some(x => x.video && !s.probe[x.video]) ? 1500 : 30000; if(App.visualActive)poll.restart()
     }
     function gone(v) { return !!v && new Date(v) < new Date() }
     function plain(t) { return String(t || "").replace(/^[^\wа-яіїєґА-ЯІЇЄҐ«]+/, "") }
-    function song(rel) { return s.songs.find(x => x.rel === rel) || null }
-    function video(rel) { return s.videos.find(x => x.rel === rel) || null }
+    readonly property var songsBy: {const m=Object.create(null);if(s)for(const x of s.songs)m[x.rel]=x;return m}
+    readonly property var videosBy: {const m=Object.create(null);if(s)for(const x of s.videos)m[x.rel]=x;return m}
+    readonly property var usedByPath: {
+        const m=Object.create(null)
+        if(s)for(let i=0;i<s.items.length;i++){
+            const x=s.items[i];if(i===sel || !x.on)continue
+            for(const rel of [x.video,x.d8].concat(x.songs || []))if(rel && !(rel in m))m[rel]=i+1
+        }
+        return m
+    }
+    function song(rel) { return songsBy[rel] || null }
+    function video(rel) { return videosBy[rel] || null }
     function probe(rel) { return s && rel && s.probe[rel] || null }
     function stem(n) { return n.replace(/\.[^.]+$/, "") }
-    function usedBy(rel) { const i = s.items.findIndex((x, k) => k !== sel && x.on && (x.video === rel || x.songs.includes(rel) || x.d8 === rel)); return i + 1 }
+    function usedBy(rel) { return usedByPath[rel] || 0 }
     function songLine(x) { return (x.songs.map(r => { const g = song(r); return g ? (g.a ? g.a + " — " : "") + g.t : "файлу немає" }).join(" + ") || "без пісні") + (x.d8 !== null && x.d8 !== undefined ? " + 8D" : "") }
     function when(v) {
         if (!v) return "без часу, за чергою"
@@ -41,7 +51,17 @@ Item {
     function size(n) { return n > 1e9 ? (n / 1e9).toFixed(1).replace(".", ",") + " ГБ" : Math.max(1, Math.round(n / 1e6)) + " МБ" }
     onSelChanged: { pick = ""; find = ""; App.setPref("b_sel", sel); App.freeFiles() }
     Component.onCompleted: App.open("bs", null, r => { if (r.items) take(r) })
-    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } b.act("state", {full: false}) } }
+    function pollNow() {
+        if(!App.visualActive)return
+        if(!s || !s.job){act("state",{full:false});return}
+        App.call("bs",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+            else act("state",{full:true})
+        })
+    }
+    Timer { id: poll; interval: 30000; onTriggered:b.pollNow() }
+    Connections { target:App;function onVisualActiveChanged(){if(App.visualActive && b.s)b.pollNow();else poll.stop()} }
     focus: true
     Keys.onDownPressed: { sel = Math.min(s.items.length - 1, sel + 1); list.positionViewAtIndex(sel, ListView.Contain) }
     Keys.onUpPressed: { sel = Math.max(0, sel - 1); list.positionViewAtIndex(sel, ListView.Contain) }

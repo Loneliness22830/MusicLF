@@ -24,7 +24,8 @@ PER = {"1": "1 пісня", "2": "2 пісні", "8d": "1 + 8D"}
 STATE = {"params": None, "items": [], "seed": 0, "known": [], "job": None, "msg": None, "target": "main",
          "push": False, "rev": 0}
 _PROBE = {}  # (шлях, mtime) -> {"dur", "sil", "th"}
-_QUEUE = []
+_QUEUE = {}   # insertion ordered, O(1) dedup instead of repeatedly searching a list
+_PROBING = set()
 _WORKER = {"t": None}
 
 
@@ -74,10 +75,21 @@ def _probe_key(path):
 
 
 def _probe_one(path):
-    """Тривалість, чи є звук і кадр-мініатюра відео (у фоні)."""
+    """One worker per file revision, even if two tabs ask simultaneously."""
     key = _probe_key(path)
-    if key is None or key in _PROBE:
-        return
+    with _LOCK:
+        if key is None or key in _PROBE or key in _PROBING:
+            return
+        _PROBING.add(key)
+    try:
+        _do_probe(path, key)
+    finally:
+        with _LOCK:
+            _PROBING.discard(key)
+
+
+def _do_probe(path, key):
+    """Тривалість, чи є звук і кадр-мініатюра відео (у фоні)."""
     out = {"dur": 0, "sil": None, "th": ""}
     disk = _disk().get(f"{key[0]}|{key[1]}")
     if disk:  # уже перевіряли раніше (і файл не змінився) — без ffmpeg
@@ -113,6 +125,7 @@ def _probe_one(path):
 
 
 _DISK = {"d": None, "dirty": False, "t": 0.0}
+_DISK_LOCK = threading.RLock()
 
 
 def _disk_file():
@@ -122,43 +135,46 @@ def _disk_file():
 
 
 def _disk():
-    """Пам'ять «чи є у відео звук» між запусками: шлях|час зміни -> {dur, sil, quiet}."""
-    if _DISK["d"] is None:
-        try:
-            import json
-
-            _DISK["d"] = json.loads(_disk_file().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            _DISK["d"] = {}
-    return _DISK["d"]
+    """Persistent, bounded video metadata cache."""
+    with _DISK_LOCK:
+        if _DISK["d"] is None:
+            try:
+                import json
+                value = json.loads(_disk_file().read_text(encoding="utf-8"))
+                _DISK["d"] = value if isinstance(value, dict) else {}
+            except (OSError, ValueError):
+                _DISK["d"] = {}
+        return _DISK["d"]
 
 
 def _disk_put(k, v):
-    d = _disk()
-    d[k] = v
-    _DISK["dirty"] = True
-    if time.time() - _DISK["t"] > 5:
-        _disk_save()
+    with _DISK_LOCK:
+        d = _disk()
+        d[k] = v
+        _DISK["dirty"] = True
+        if time.monotonic() - _DISK["t"] > 5:
+            _disk_save()
 
 
 def _disk_save():
-    if not _DISK["dirty"]:
-        return
-    try:
-        import json
-
-        f = _disk_file()
-        f.parent.mkdir(exist_ok=True)
-        d = _disk()
-        if len(d) > 3000:  # старі записи (файлів уже немає) не накопичуємо
-            d = {k: v for k, v in d.items() if Path(k.rsplit("|", 1)[0]).exists()}
-            _DISK["d"] = d
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(f)
-        _DISK["dirty"], _DISK["t"] = False, time.time()
-    except OSError:
-        pass
+    with _DISK_LOCK:
+        if not _DISK["dirty"]:
+            return
+        try:
+            import json
+            from fsutil import atomic_write_text
+            f = _disk_file()
+            f.parent.mkdir(exist_ok=True)
+            d = _disk()
+            # Repeatedly scanning thousands of paths to prune cache cost more
+            # than bounded eviction; current entries are re-populated on demand.
+            if len(d) > 6000:
+                for k in list(d)[:len(d)-6000]:
+                    d.pop(k, None)
+            atomic_write_text(f, json.dumps(d, ensure_ascii=False, separators=(",", ":")))
+            _DISK["dirty"], _DISK["t"] = False, time.monotonic()
+        except OSError:
+            pass
 
 
 def _worker():
@@ -166,9 +182,13 @@ def _worker():
         with _LOCK:
             if not _QUEUE:
                 _WORKER["t"] = None
-                _disk_save()
-                return
-            path = _QUEUE.pop(0)
+                path = None
+            else:
+                path = next(iter(_QUEUE)); _QUEUE.pop(path, None)
+        if path is None:
+            _disk_save()
+            return
+        frame.VISUAL_ACTIVE.wait()  # strictly speculative UI metadata/thumbnail work
         _probe_one(path)
         with _LOCK:
             STATE["rev"] += 1
@@ -177,9 +197,10 @@ def _worker():
 def _want_probe(paths):
     with _LOCK:
         for p in paths:
+            p = Path(p)
             k = _probe_key(p)
-            if k and k not in _PROBE and p not in _QUEUE:
-                _QUEUE.append(p)
+            if k and k not in _PROBE and k not in _PROBING:
+                _QUEUE.setdefault(p, None)
         if _QUEUE and _WORKER["t"] is None:
             _WORKER["t"] = threading.Thread(target=_worker, name="mlf-bs-probe", daemon=True)
             _WORKER["t"].start()
@@ -514,17 +535,17 @@ def _song_row(s):
             "d": int(s.get("dur") or 0), "e8": bool(s.get("is8d")), "u": _reg(s["path"]), "m": s.get("mtime", 0)}
 
 
-_COV = {"todo": {}, "t": None, "bad": set()}
+_COV = {"todo": {}, "t": None, "bad": {}}
 
 
-def cover(path):
+def cover(path, priority=False):
     """-> (чи відомо остаточно, адреса обкладинки або «»). У новому вікні неготова малюється у фоні."""
     import tagger
 
     try:
         ok, th = tagger.thumb_ready(path)
         if not ok and frame.LAZY["covers"]:
-            return not _want_cover(str(path)), ""
+            return not _want_cover(str(path), priority), ""
         if not ok:
             th = tagger.thumb_file(path)
         return True, _reg(th) if th else ""
@@ -540,12 +561,24 @@ def _cover(path):
     return url
 
 
-def _want_cover(path):
+def _want_cover(path, priority=False):
     with _LOCK:
-        if path in _COV["bad"]:
+        failed = _COV["bad"].get(path)
+        if failed and time.monotonic() - failed < 60:
             return False
-        _COV["todo"].setdefault(path, True)
-        if _COV["t"] is None:
+        _COV["bad"].pop(path, None)
+        todo = _COV["todo"]
+        if path in todo:
+            todo[path] = todo[path] or priority
+        elif len(todo) < 128:
+            todo[path] = priority
+        elif priority:
+            # Viewport requests supersede speculative work in other tabs.
+            victim = next((p for p, urgent in todo.items() if not urgent), next(iter(todo)))
+            todo.pop(victim, None)
+            todo[path] = True
+        # A full queue is still pending, not a permanently missing image.
+        if _COV["t"] is None and todo:
             _COV["t"] = threading.Thread(target=_cover_worker, name="mlf-covers", daemon=True)
             _COV["t"].start()
     return True
@@ -556,10 +589,12 @@ def _cover_worker():
 
     while True:
         with _LOCK:
-            path = next(iter(_COV["todo"]), None)
+            todo = _COV["todo"]
+            path = next((p for p, urgent in todo.items() if urgent), next(iter(todo), None))
             if path is None:
                 _COV["t"] = None
                 return
+        frame.VISUAL_ACTIVE.wait()  # finish current image, then pause while unfocused
         try:
             done = tagger.thumb_file(path) or tagger.thumb_ready(path)[0]
         except Exception:
@@ -567,7 +602,9 @@ def _cover_worker():
         with _LOCK:
             _COV["todo"].pop(path, None)
             if not done:  # картинка зіпсована — не питаємо щосекунди
-                _COV["bad"].add(path)
+                _COV["bad"][path] = time.monotonic()
+                if len(_COV["bad"]) > 2048:
+                    _COV["bad"].pop(next(iter(_COV["bad"])))
         time.sleep(0.01)  # вікно й публікація — важливіші
 
 
@@ -703,6 +740,10 @@ def handle(data):
     """Усі дії вікна «Пакетно» (з audioserve)."""
     op = data.get("op")
     msg = ""
+    if op == "progress":
+        with _LOCK:
+            return {"ok": True, "job": dict(STATE["job"]) if STATE["job"] else None,
+                    "msg": dict(STATE["msg"]) if STATE["msg"] else None}
     if op == "state":
         return state(full=data.get("full", True))
     if op == "params":

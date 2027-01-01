@@ -361,6 +361,8 @@ def state(when=None, target="main", add_8d=False):
 
 def handle(data):
     op = data.get("op")
+    if op == "progress":
+        return {"ok": True, **RUN.state()}
     when, target = _when(data.get("when")), "test" if data.get("target") == "test" else "main"
     note, kind = "", ""
     if op == "seen":

@@ -76,7 +76,7 @@ Item {
             Rectangle { width: 36; height: 36; radius: Theme.r(9); anchors.verticalCenter: parent.verticalCenter; color: Theme.railHot
                 RoundImg { anchors.fill: parent; radius: parent.radius; source: nav.song ? nav.song.c : "" }
                 Rectangle { anchors.fill: parent; radius: parent.radius; color: Qt.rgba(0, 0, 0, .42) }
-                Icon { anchors.centerIn: parent; name: nav.dk && nav.dk.playing ? "pause" : "play"; size: 17; color: "#fff" }
+                Icon { anchors.centerIn: parent; name: nav.dk && nav.dk.activePlay ? "pause" : "play"; size: 17; color: "#fff" }
                 HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: nav.dk.toggle() } }
             Column { visible: nav.width > 1500; anchors.verticalCenter: parent.verticalCenter; width: 120; Txt { width: 120; text: nav.song ? nav.song.t : ""; font.pixelSize: 12; font.weight: 600; color: Theme.railInk }
                 Rectangle { width: 120; height: 3; radius: 2; color: Theme.railHair; Rectangle { height: 3; radius: 2; color: Theme.accent; width: parent.width * (nav.dk && nav.dk.len ? nav.dk.pos / nav.dk.len : 0) } } TapHandler { onTapped: App.go("player") } }

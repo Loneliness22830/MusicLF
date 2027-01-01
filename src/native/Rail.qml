@@ -126,10 +126,10 @@ Item {
             Rectangle { width: panel.width; height: 1; color: Theme.railHair }
             Rectangle { width: panel.width * (mini.dk && mini.dk.len ? mini.dk.pos / mini.dk.len : 0); height: 2; color: Theme.accent }
             Rectangle { x: rail.mid - 22; y: 16; width: 44; height: 44; radius: Theme.r(11); color: Theme.railHot
-                RoundImg { anchors.fill: parent; radius: Theme.r(11); songTitle: mini.m && mini.m.t || ""; source: mini.m ? mini.m.c : "" }
+                RoundImg { anchors.fill: parent; radius: Theme.r(11); songTitle: mini.m && mini.m.t || ""; source: mini.dk ? mini.dk.currentCover : "" }
                 Rectangle { anchors.fill: parent; radius: Theme.r(11); color: Qt.rgba(0, 0, 0, mh.hovered || !(mini.dk && mini.dk.playing) ? .5 : .12) }
-                Icon { anchors.centerIn: parent; name: "note"; size: 19; color: "#fff"; visible: !(mini.m && mini.m.c) && !mh.hovered && !!mini.dk && mini.dk.playing }
-                Icon { anchors.centerIn: parent; name: mini.dk && mini.dk.playing ? "pause" : "play"; size: 20; color: "#fff"; visible: mh.hovered || !(mini.dk && mini.dk.playing) }
+                Icon { anchors.centerIn: parent; name: "note"; size: 19; color: "#fff"; visible: !(mini.dk && mini.dk.currentCover) && !mh.hovered && !!mini.dk && mini.dk.playing }
+                Icon { anchors.centerIn: parent; name: mini.dk && mini.dk.activePlay ? "pause" : "play"; size: 20; color: "#fff"; visible: mh.hovered || !(mini.dk && mini.dk.playing) }
                 HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: mini.dk.toggle() } }
             Column { x: rail.w0 - 2; y: 18; width:Theme.clay?rail.w1-rail.w0-12:104;opacity:panel.k; Txt { width: parent.width; text: mini.m ? mini.m.t : ""; color: Theme.railInk; font.pixelSize: 13; font.weight: 600 } Txt { width: parent.width; text: mini.m ? mini.m.a : ""; font.pixelSize: 12; color: Theme.railDim }
                 TapHandler { onTapped: App.go("player") } }

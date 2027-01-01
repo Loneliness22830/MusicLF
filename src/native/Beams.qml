@@ -12,7 +12,7 @@ Item {
     Repeater { model: Theme.highDetail ? b.cities.length : 11
         ShaderEffect {
             required property int index
-            anchors.fill: parent; visible: uP > 0 && uP < 2.8
+            anchors.fill: parent; visible: !b.g.interacting && b.g.qualityStep<2 && uP > 0 && uP < 2.8
             opacity: b.g.still || b.since < 5.5 ? 1 : Math.min(1, (b.since - 5.5) / 1.4)
             property real uP: b.g.still ? .35 + .6 * (index * 37 % 10) / 10 : b.since < 5.5 ? (b.since - index * 7 % 11 / 16) / 1.6 : (b.g.t + index * b.each) % (b.cities.length * b.each) / 2.3
             property real uR: b.g.radius
@@ -23,7 +23,7 @@ Item {
             property vector2d uA: b.rad(b.g.pin)
             property vector2d uB: b.rad(b.cities[Theme.highDetail ? index : index * 2])
             property color uAcc: Theme.nightAccent
-            mesh: GridMesh { resolution: Qt.size(64, 1) }
+            mesh: GridMesh { resolution: Qt.size(Theme.highDetail ? 40 : 24, 1) }
             vertexShader: "arc.vert.qsb"; fragmentShader: "arc.frag.qsb"
         } }
 }

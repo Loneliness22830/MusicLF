@@ -145,8 +145,9 @@ class Runner:
             self.job, self.msg = {"label": label, "step": "Починаю…", "t0": time.time()}, None
 
         def step(text):
-            if self.job:
-                self.job["step"] = str(text)
+            with self._lock:
+                if self.job:
+                    self.job["step"] = str(text)
 
         def run():
             try:
@@ -161,4 +162,5 @@ class Runner:
         return ""
 
     def state(self):
-        return {"job": dict(self.job) if self.job else None, "msg": self.msg}
+        with self._lock:
+            return {"job": dict(self.job) if self.job else None, "msg": dict(self.msg) if self.msg else None}

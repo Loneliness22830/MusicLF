@@ -5,7 +5,7 @@ layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 O;
 layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix; float qt_Opacity;
-  float uR, uT, uDay, uFlat, uReady, uMode, uGrade, uZoom, uDet; vec2 uRes, uC, uRot; vec4 uBg, uGa, uGm, uGb, uLine;
+  float uR, uT, uDay, uFlat, uReady, uMode, uGrade, uZoom, uDet; vec2 uRes, uC, uRot; vec4 uBg, uGa, uGm, uGb, uLine; float uQuality;
 };
 layout(binding = 1) uniform sampler2D tMap; // R — вогні, G — береги (відстань), B — рельєф
 layout(binding = 2) uniform sampler2D tReg; // те саме докладно: 12–50° сх. д., 40–58° пн. ш. (G — ±0.25° до берега)
@@ -28,20 +28,42 @@ vec3 mapAt(vec2 u, float l) {
   vec3 b = textureLod(tReg, q, l * .8).rgb; b.g = .5 + (b.g - .5) * .1405; return mix(a, b, e); }
 float coast(vec2 u) { return mapAt(u, 0.).g - .5; }
 float topo(vec2 u, float l) { return mapAt(u, l).b; }
-float height(vec2 u) { vec3 m = mapAt(u, 0.); float c = m.g - .5; return c > 0. ? (.016 + .030 * m.b * smoothstep(0., .12, c)) / (uZoom * uZoom) : 0.; }
+float heightAt(vec3 m) { float c = m.g - .5; return c > 0. ? (.016 + .030 * m.b * smoothstep(0., .12, c)) / (uZoom * uZoom) : 0.; }
 float fbm(vec3 p) { return vn(p) * .62 + vn(p * 2.03 + 5.1) * .26 + vn(p * 4.1 + 9.7) * .12; }
 // ізолінії, як на морській карті: замкнені кільця навколо «вершин» шуму, товщина — один піксель
 float lines(float v, float n, float lo) { float l = v * n, w = max(fwidth(l), 1e-4); float f = abs(fract(l) - .5); return smoothstep(1.15, .25, (.5 - f) / w) * smoothstep(.62, .22, w) * smoothstep(lo, lo + .012, v); }
-vec3 landCol(vec2 u, vec3 g, vec3 n, vec3 v, float c, float px) {
-  float t = topo(u, 0.), d = 1.6 / 2048.; float dx = topo(u + vec2(d, 0.), 1.) - topo(u - vec2(d, 0.), 1.), dy = topo(u + vec2(0., d * 2.), 1.) - topo(u - vec2(0., d * 2.), 1.);
+vec3 landCol(vec2 u, vec3 g, vec3 n, vec3 data) {
+  float t = data.b, c = data.g - .5, d = 1.6 / 2048.;
+  // At low/interactive detail, one-sided height derivatives halve texture reads.
+  float dx, dy;
+  if (uQuality > .85) {
+    dx = topo(u + vec2(d, 0.), 1.) - topo(u - vec2(d, 0.), 1.);
+    dy = topo(u + vec2(0., d * 2.), 1.) - topo(u - vec2(0., d * 2.), 1.);
+  } else {
+    float m = topo(u, 1.);
+    dx = (topo(u + vec2(d * 2., 0.), 1.) - m);
+    dy = (topo(u + vec2(0., d * 4.), 1.) - m);
+  }
   float rel = clamp((-dx * .8 + dy * .9) * 3.2, -1., 1.); float ndv = max(n.z, 0.);
   float key = pow(clamp(dot(n, normalize(vec3(-.45, .55, .55))), 0., 1.), 1.2);
   vec3 col = mix(vec3(.010, .020, .090), vec3(.040, .080, .300), key * .8 + .10) * (1. + rel * 1.0);
   col += vec3(.16, .24, .42) * max(rel, 0.) * (.35 + .5 * key) + vec3(.05, .08, .16) * smoothstep(.25, .8, t);
   col += vec3(.42, .55, .72) * smoothstep(.10 / uZoom, 0., c) * (.30 + .4 * key);                                  // світлий край берега
-  float L = mapAt(u, .3).r, G = mapAt(u, 3.).r;
-  vec2 su = u * vec2(1500., 750.), si = floor(su); float cl = smoothstep(.42, .74, vn(g * 9. + 3.3)); // іскри — купками, а не рівно по всій суші
-  float sp = step(.975 - .085 * cl, h2(si)) * smoothstep(.5, .12, length((su - si - .5) * vec2(max(.3, cos((u.y - .5) * PI)), 1.))) * step(abs(u.y - .5), .36) * (.30 + .9 * cl) * (.35 + 1.0 * h2(si + 3.1)) * smoothstep(2.6, 1.3, uZoom);   // зблизька — лише справжні міста
+  // Cities remain real texture lights at every tier; synthetic sparks are
+  // cheaper at low detail, and have zero contribution at close zoom.
+  float L = data.r, G = mapAt(u, 3.).r;
+  float sp = 0.;
+  if (uZoom < 2.6 && uDay < .99) {
+    vec2 su = u * vec2(1500., 750.), si = floor(su);
+    float random = h2(si);
+    // Most cells do not sparkle. Skip the costly noise for these.
+    if (random > .89) {
+      float cl = smoothstep(.42, .74, vn(g * 9. + 3.3));
+      if (random >= .975 - .085 * cl) {
+        sp = smoothstep(.5, .12, length((su-si-.5)*vec2(max(.3,cos((u.y-.5)*PI)),1.))) * step(abs(u.y-.5),.36) * (.30+.9*cl) * (.35+h2(si+3.1)) * smoothstep(2.6,1.3,uZoom);
+      }
+    }
+  }
   float tw = .75 + .25 * sin(uT * 1.3 + h2(floor(u * 700.)) * 40.);
   vec3 lights = vec3(1., .93, .80) * (pow(L, .9) * 1.05 + sp * 1.25 * tw) + vec3(1., .74, .42) * G * .30;
   col += lights * mix(1., .16, uDay) * mix(1., .42, smoothstep(7., 30., uZoom));
@@ -59,45 +81,120 @@ vec3 seaCol(vec2 u, vec3 g, vec3 n, float px, float c, float ln) {
   col += vec3(.17, .47, .68) * ln * (.26 - .1 * a) * smoothstep(5., 2., uZoom);
   col += vec3(.16, .42, .58) * smoothstep(-.16 / uZoom, 0., c) * .20;
   return mix(col, col * 1.5 + vec3(.02, .06, .10), uDay * .7); }
-const float SH = 1.075;
-float shellV(vec2 p, float zs) { float z2 = max(SH * SH - dot(p, p), 0.); return fbm(geo(vec3(p, zs * sqrt(z2)) / SH) * 1.75 + 11.4); }
+// Only calculate a second material in the antialiased coast band. The
+// previous mix evaluated both land and sea for every deep-zoom pixel.
+vec3 surfaceCol(vec2 u, vec3 g, vec3 n, vec3 data, float px, float lSea) {
+  float c = data.g - .5, w = max(px * 57.3 * .9 * .281, 2e-4);
+  if (c >= w) return landCol(u, g, n, data);
+  if (c <= -w) return seaCol(u, g, n, px, c, lSea);
+  return mix(seaCol(u, g, n, px, c, lSea), landCol(u, g, n, data), smoothstep(-w, w, c));
+}
 void main() {
-  vec2 fc = vec2(qt_TexCoord0.x, 1. - qt_TexCoord0.y) * uRes, p = (fc - uC) / uR; float px = 1. / uR, r = length(p);
-  vec3 bg = vec3(.008, .011, .020); vec2 sc = floor(fc / 3.), cell = floor(fc / 46.); 
+  vec2 fc = vec2(qt_TexCoord0.x, 1. - qt_TexCoord0.y) * uRes, p = (fc - uC) / max(uR,1.);
+  float px = 1. / max(uR,1.), r = length(p);
+  vec3 bg = vec3(.008, .011, .020); vec2 cell = floor(fc / 46.);
   vec2 so = vec2(h2(cell), h2(cell + 9.7)) * 40. + 3.; float sd = length(fc - cell * 46. - so); float st = smoothstep(1.5, .3, sd) * step(.62, h2(cell + 3.3)) * (.35 + .65 * h2(cell + 5.1));
   bg += vec3(.5, .75, 1.) * st * smoothstep(2.3, 1., r) * .55;
-  vec3 col = bg; vec3 gs = geo(vec3(p, sqrt(max(1. - r * r, 0.)))); // шум для ліній рахуємо поза розгалуженнями — інакше похідні неправильні
-  vec2 fq = p / vec2(1.30, .65), fu = vec2(fq.x * .5 + .5 + uRot.x / (2. * PI), .5 - fq.y * .5);
-  float vSea = fbm((uFlat > .5 ? ofUv(fu) : gs) * 1.9 + 3.1), lSea = lines(vSea, 30., .545), lBack = 0., lFront = 0.;
-  if (uFlat < .5) { float vb = shellV(p, -1.), vf = shellV(p, 1.); lBack = lines(vb, 30., .52); lFront = lines(vf, 30., .52); }
-  if (uFlat > .5) {
-    vec2 q = p / vec2(1.30, .65); vec2 u = vec2(fract(q.x * .5 + .5 + uRot.x / (2. * PI)), .5 - q.y * .5); float inb = step(abs(q.x), 1.) * step(abs(q.y), 1.);
-    float fade = smoothstep(1., .90, abs(q.x)) * smoothstep(1., .88, abs(q.y)); vec3 g = ofUv(u); vec3 n = normalize(vec3(q.x * -.25, q.y * .25, 1.)); float c = coast(u);
-    vec3 sea = vec3(.014, .034, .068) + vec3(.05, .15, .26) * pow(clamp(1. - length(q * vec2(.7, .8)), 0., 1.), 1.4) + vec3(.17, .47, .68) * lSea * .75; sea = mix(sea, sea * 1.5 + .03, uDay);
-    vec3 la = landCol(u, g, normalize(vec3(-.3, .35, .9)), vec3(0,0,1), c, px); float m = smoothstep(-.02, .02, c);
-    vec3 mapc = mix(sea, la, m); col = mix(bg, mapc, inb * fade * uReady); col += vec3(.08, .24, .48) * exp(-pow(max(0., length(max(abs(p) - vec2(1.15, .5), 0.))), 1.) * 5.) * .22;
+  bool isFlat = uFlat > .5;
+  // Sky, halo and sparse dust do not need spherical projection, three
+  // octaves of contour noise or any map reads.
+  vec3 col = bg;
+  if (isFlat) {
+    col += vec3(.08, .24, .48) * exp(-length(max(abs(p) - vec2(1.15, .5), 0.)) * 5.) * .22;
   } else {
     float d = max(r - 1., 0.); vec2 dir = p / max(r, 1e-3); float s1 = smoothstep(-.6, 1., dot(dir, normalize(vec2(-1., .15)))), s2 = smoothstep(-.2, 1., dot(dir, normalize(vec2(.7, -.7))));
     float lit = .42 + .55 * s1 + .45 * s2;
     vec3 glow = vec3(.07, .21, .34) * exp(-d * 13.) * .80 * lit + vec3(.028, .085, .165) * exp(-d * 2.6) * .85 * lit;
-    col = bg + glow * step(1., r); float rim = smoothstep(SH, SH - .012, r);
-    col += vec3(.16, .40, .56) * lBack * .0 * rim;
+    col += glow * step(1., r);
+  }
+  float body = isFlat ? (1. - smoothstep(1.17, 1.30, abs(p.x))) * (1. - smoothstep(.57, .65, abs(p.y))) : (1. - smoothstep(1.04, 1.052, r));
+  if (body <= 0.) {
+    float lum = dot(max(col, 0.), vec3(.26, .52, .22));
+    O = vec4(uBg.rgb + uGm.rgb * clamp(lum * .52, 0., .25), 1.) * qt_Opacity;
+    return;
+  }
+  vec3 gs = geo(vec3(p, sqrt(max(1. - r * r, 0.))));
+  vec2 fq = p / vec2(1.30, .65), fu = vec2(fq.x * .5 + .5 + uRot.x / (2. * PI), .5 - fq.y * .5);
+  // Keep contour derivatives uniform across the visible body; at deep zoom
+  // their contribution is exactly zero, so skip all procedural noise there.
+  float lSea = 0.;
+  if (uZoom < 5. || isFlat) {
+    vec3 v = (isFlat ? ofUv(fu) : gs) * 1.9 + 3.1;
+    lSea = lines(fbm(v), 30., .545);
+  }
+  if (isFlat) {
+    vec2 q = p / vec2(1.30, .65); vec2 u = vec2(fract(fu.x),fu.y);
+    float fade = smoothstep(1., .90, abs(q.x)) * smoothstep(1., .88, abs(q.y));
+    vec3 data = mapAt(u,0.); float c = data.g - .5;
+    vec3 mapc;
+    if (c < .02) {
+      vec3 sea = vec3(.014, .034, .068) + vec3(.05, .15, .26) * pow(clamp(1. - length(q * vec2(.7, .8)), 0., 1.), 1.4) + vec3(.17, .47, .68) * lSea * .75;
+      sea = mix(sea, sea * 1.5 + .03, uDay);
+      mapc = c <= -.02 ? sea : mix(sea, landCol(u,ofUv(u),normalize(vec3(-.3,.35,.9)),data),smoothstep(-.02,.02,c));
+    } else mapc=landCol(u,ofUv(u),normalize(vec3(-.3,.35,.9)),data);
+    // Preserve the original halo independent of map coverage.
+    col = col - bg + mix(bg, mapc, fade * uReady);
+  } else {
     const float TOP = 1.046;
-    if (uZoom > 2.2) { // зблизька рельєф не виступає: малюємо просто поверхню з рівним берегом
-      if (r < 1.) { vec3 v = vec3(p, sqrt(1. - r * r)); vec3 g = geo(v); vec2 u = uvOf(g); float c = coast(u), w = max(px * 57.3 * .9 * .281, 2e-4);
-        vec3 surf = mix(seaCol(u, g, v, px, c, lSea), landCol(u, g, v, vec3(0,0,1), c, px), smoothstep(-w, w, c)); col = mix(col, mix(vec3(.012, .026, .052), surf, uReady), smoothstep(1., 1. - 1.6 * px, r)); }
-    } else if (r < TOP) { // крокуємо від вершини рельєфу до рівня моря — виходять справжні товсті береги
-      float hit = 0., rad = TOP; vec3 v = vec3(0., 0., 1.); vec2 u = vec2(0.); const int N = 18;
-      for (int i = 0; i <= N; i++) { rad = mix(TOP, 1., float(i) / float(N)); float z2 = rad * rad - r * r; if (z2 <= 0.) break; v = vec3(p, sqrt(z2)) / rad; u = uvOf(geo(v)); float h = height(u); if (h > 0. && 1. + h >= rad) { hit = 1.; break; } }
-      vec3 surf; float cov = 1.;
-      if (hit > .5) { vec3 g = geo(v); float c = coast(u), h = height(u); surf = landCol(u, g, v, vec3(0,0,1), c, px);
-        float wall = smoothstep(.0012, .006, 1. + h - rad); float rk = .55 + .9 * vn(g * 260.); float lm = .45 + .55 * clamp(dot(v, normalize(vec3(-.5, .3, .6))), 0., 1.);
-        surf = mix(surf, mix(vec3(.07, .10, .18), vec3(.78, .72, .68), pow(vn(g * 170.), 2.2)) * lm * mix(1., 1.25, uDay) + vec3(.9, .8, .68) * step(.80, vn(g * 210. + 4.)) * .45, wall * .88); }
-      else if (r < 1.) { v = vec3(p, sqrt(1. - r * r)); vec3 g = geo(v); u = uvOf(g); surf = seaCol(u, g, v, px, coast(u), lSea); cov = smoothstep(1., 1. - 1.6 * px, r); }
-      else cov = 0.;
-      col = mix(col, mix(vec3(.012, .026, .052), surf, uReady), cov); }
-    col += vec3(.18, .46, .64) * lFront * .0 * rim * smoothstep(.72, 1., r);
-    vec2 dc = floor(fc / 21.); vec2 dof = vec2(h2(dc + 1.7), h2(dc + 4.1)) * 17. + 2.; float dd = length(fc - dc * 21. - dof); col += vec3(.75, .9, 1.) * smoothstep(1.3, .2, dd) * step(.90, h2(dc + 8.8)) * .42 * smoothstep(1.25, .9, r) * smoothstep(.15, .7, r);
+    if (r < TOP && uReady > .001) {
+      vec3 v = vec3(p,sqrt(max(1.-r*r,0.))), g = gs; vec2 u = uvOf(g);
+      vec3 data = r<1. ? mapAt(u,0.) : vec3(0.);
+      if (uZoom > 2.2) {
+        if (r<1.) col = mix(col, mix(vec3(.012,.026,.052), surfaceCol(u,g,v,data,px,lSea),uReady),smoothstep(1.,1.-1.6*px,r));
+      } else {
+        float hit = 0., rad = TOP;
+        int steps = uQuality > .85 ? 18 : uQuality > .55 ? 10 : 6;
+        // The world texture contains a signed coastal distance. In the
+        // central deep ocean no raised land can occlude the surface; at
+        // economy/balanced, skip the march for such pixels.
+        bool march = uQuality > .85 || r >= .76 || data.g > .15;
+        if (march) {
+          for (int i = 0; i <= 18; ++i) {
+            if (i > steps) break;
+            rad = mix(TOP,1.,float(i)/float(steps));
+            float z2 = rad*rad-r*r;
+            if (z2 <= 0.) break;
+            v=vec3(p,sqrt(z2))/rad; g=geo(v); u=uvOf(g); data=mapAt(u,0.);
+            float h=heightAt(data);
+            if (h>0. && 1.+h>=rad) {hit=1.;break;}
+          }
+        }
+        vec3 surf; float cov=1.;
+        if (hit>.5) {
+          // A cheap refinement limits bright terrace noise from a coarser
+          // march while retaining real raised coastlines and topography.
+          if (steps < 18 && rad < TOP) {
+            float lo=rad, hi=min(TOP,rad+(TOP-1.)/float(steps));
+            for (int j=0;j<2;++j) {
+              if (j==1 && steps>=10) break;
+              float mid=(lo+hi)*.5, z2=mid*mid-r*r;
+              if(z2<=0.) break;
+              vec3 tryV=vec3(p,sqrt(z2))/mid, tryG=geo(tryV);vec2 tryU=uvOf(tryG);vec3 tryData=mapAt(tryU,0.);
+              if(heightAt(tryData)>0. && 1.+heightAt(tryData)>=mid) {lo=mid;v=tryV;g=tryG;u=tryU;data=tryData;} else hi=mid;
+            }
+            rad=lo;
+          }
+          surf=landCol(u,g,v,data);
+          float wall=smoothstep(.0012,.006,1.+heightAt(data)-rad);
+          // Wall noise contributes only when the ray has hit the raised edge.
+          if (wall>.001) {
+            float lm=.45+.55*clamp(dot(v,normalize(vec3(-.5,.3,.6))),0.,1.);
+            vec3 stone=mix(vec3(.07,.10,.18),vec3(.78,.72,.68),pow(vn(g*170.),2.2))*lm*mix(1.,1.25,uDay);
+            if(uQuality>.55) stone+=vec3(.9,.8,.68)*step(.80,vn(g*210.+4.))*.45;
+            surf=mix(surf,stone,wall*.88);
+          }
+        } else if (r<1.) {
+          v=vec3(p,sqrt(1.-r*r));g=gs;u=uvOf(g);
+          data=mapAt(u,0.); surf=seaCol(u,g,v,px,data.g-.5,lSea);
+          cov=smoothstep(1.,1.-1.6*px,r);
+        } else { surf=vec3(0.);cov=0.; }
+        col=mix(col,mix(vec3(.012,.026,.052),surf,uReady),cov);
+      }
+    }
+    // Sparse dust is cheap and visible around the globe, not at deep zoom.
+    vec2 dc=floor(fc/21.), dof=vec2(h2(dc+1.7),h2(dc+4.1))*17.+2.;
+    float dd=length(fc-dc*21.-dof);
+    col+=vec3(.75,.9,1.)*smoothstep(1.3,.2,dd)*step(.90,h2(dc+8.8))*.42*smoothstep(1.25,.9,r)*smoothstep(.15,.7,r);
   }
   // кордони: України — яскравий зі світінням, областей і сусідів — тонкі. Накладаються після фарбування стилю, тому завжди чіткі
   vec4 ov = vec4(0.); float inU = 0.;
@@ -109,8 +206,7 @@ void main() {
       float al = max(max(edge, halo), max(o, n)); ov = vec4(mix(uLine.rgb, vec3(1.), max(edge * .35, o * .5)), al * uDet * smoothstep(1., .97, r)); } }
   // Grade only the body, not the sky. A three-stop ramp keeps shadows colored,
   // midtones distinct and specular highlights below white. Compress bright city
-  // lights smoothly rather than clipping them into large flat patches.
-  float body = uFlat > .5 ? (1. - smoothstep(1.17, 1.30, abs(p.x))) * (1. - smoothstep(.57, .65, abs(p.y))) : (1. - smoothstep(1.04, 1.052, r));
+  // lights smoothly rather than clipping them into large isFlat patches.
   float lum = dot(max(col, 0.), vec3(.26, .52, .22));
   float tone = pow(lum / (.32 + lum), .82);
   vec3 ramp = mix(uGa.rgb, uGm.rgb, smoothstep(0., .53, tone));

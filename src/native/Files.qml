@@ -28,17 +28,18 @@ Item {
         const y1 = grid.contentY, y2 = list.contentY
         vids = go(s.videos.filter(x => !mute || (s.probe[x.rel] || {}).sil)); songs = go(s.songs.slice())
         grid.contentY = Math.max(0, Math.min(y1, grid.contentHeight - grid.height)); list.contentY = Math.max(0, Math.min(y2, list.contentHeight - list.height))
-        poll.interval = s.videos.some(x => !s.probe[x.rel]) ? 1600 : s.busy.length ? 4000 : 30000; poll.restart()
+        poll.interval = s.videos.some(x => !s.probe[x.rel]) ? 1600 : s.busy.length ? 4000 : 30000; if(App.visualActive)poll.restart()
     }
     function choose(rel) { if (rel === sel) return; sel = rel; ask = false; lab = false; App.stopSounds() }
     function toggleShut(k) { shut = shut === k ? "" : k; App.setPref("fv_shut", shut) }
-    onFindChanged: if (s) fill()
+    onFindChanged: searchLater.restart()
+    Timer { id:searchLater; interval:100; onTriggered:if(f.s)f.fill() }
     onSortChanged: { App.setPref("fv_sort", sort); if (s) fill() }
     onDescChanged: { App.setPref("fv_desc", desc); if (s) fill() }
     onMuteChanged: if (s) fill()
     Component.onCompleted: App.open("fv", null, r => { if (r.videos) take(r) })
-    Connections { target: App; function onRefresh() { act("state") } }
-    Timer { id: poll; interval: 30000; onTriggered: { if (!App.foreground) { restart(); return } if (interval < 2000) f.act("probe"); else f.act("state") } }
+    Connections { target: App; function onRefresh() { if(App.visualActive)act("state") } function onVisualActiveChanged(){if(App.visualActive && f.s)f.act("state");else poll.stop()} }
+    Timer { id: poll; interval: 30000; onTriggered: { if (!App.visualActive) return; if (interval < 2000) f.act("probe"); else f.act("state") } }
 
     Head {
         x: 34; y: 26; width: parent.width - 68; title: "Провідник"; sub: f.s ? "Файли для постів: папки «" + f.s.dirs.video + "» і «" + f.s.dirs.music + "»" + (f.s.busy.length ? " · ще копіюються: " + f.s.busy.length : "") : ""

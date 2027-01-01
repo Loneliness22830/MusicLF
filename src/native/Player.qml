@@ -10,6 +10,39 @@ Item {
     property string sort: App.pref("pl_sort", "list")
     property string find: ""
     property var view: []
+    property var coverCache: ({})
+    property bool coverBusy: false
+    property int coverEpoch: 0
+    readonly property string activeCover: dk ? dk.currentCover : ""
+    function coverFor(t) {
+        return t ? (coverCache[t.p] !== undefined ? coverCache[t.p] : t.c || "") : ""
+    }
+    function requestCovers(delay) {
+        if (!list || !App.visualActive || !list.visible || coverBusy) return
+        coverTimer.interval=delay || 100
+        coverTimer.restart()
+    }
+    function visibleCovers() {
+        if (!App.visualActive || !list.visible || coverBusy || !view.length) return
+        const y=Math.max(0,list.contentY-list.originY), i=Math.max(0,Math.floor(y/54)-2)
+        const end=Math.min(view.length,i+Math.ceil(list.height/54)+6)
+        const todo=[]
+        for(let k=i;k<end && todo.length<32;k++){
+            const x=view[k]
+            if(x.p && !x.c && coverCache[x.p]===undefined)todo.push(x.p)
+        }
+        if(!todo.length)return
+        const epoch=coverEpoch
+        coverBusy=true
+        App.call("pl",{op:"covers",paths:todo},r=>{
+            if (!p) return
+            coverBusy=false
+            if(epoch===coverEpoch && r.ok) coverCache=Object.assign({},coverCache,r.covers || {})
+            if(App.visualActive && list.visible && (r.ok || epoch!==coverEpoch))requestCovers(epoch!==coverEpoch?100:r.pending && r.pending.length?620:100)
+        })
+    }
+    Timer { id: coverTimer; interval:100; onTriggered:p.visibleCovers() }
+    Connections { target: App; function onVisualActiveChanged() { if(App.visualActive)p.requestCovers(1);else coverTimer.stop() } }
     property string ask: ""            // яку пісню питаємо, чи видалити
     property bool askAll: false        // питаємо, чи прибрати вибрані копії
     property bool picking: false       // режим вибору кількох
@@ -39,19 +72,21 @@ Item {
     readonly property string key: src + "|" + flt + "|" + sort
     readonly property var sorts: [{k: "list", t: "Як у списку"}, {k: "title", t: "Назва А–Я"}, {k: "artist", t: "Виконавець А–Я"}, {k: "long", t: "Довші спершу"}, {k: "short", t: "Коротші спершу"}, {k: "rev", t: "Навпаки"}]
     function load() { loaded = false; App.open("pl", {src: src}, r => { if (r.ok && r.src === src) take(r) }) }
-    function take(r) { items = r.items; cuts = r.cut || 0; loaded = true; ask = ""; askAll = false; const y = list.contentY; fill(); list.forceLayout(); list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height)) }
+    function take(r) { ++coverEpoch; coverCache=({}); items = r.items; cuts = r.cut || 0; loaded = true; ask = ""; askAll = false; const y = list.contentY; fill(); list.forceLayout(); list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height)); requestCovers(1) }
     function fill() {
         const f = find.toLowerCase(), c = (a, b) => a.localeCompare(b, "uk")
         let v = items.filter(x => (flt === "all" || (flt === "8d") === x.e8) && (!f || (x.t + " " + x.a + " " + x.s + " " + (x.o || "")).toLowerCase().includes(f)))
         if (sort === "rev") v.reverse(); else if (sort !== "list") v = v.slice().sort({title: (a, b) => c(a.t, b.t), artist: (a, b) => c(a.a || "яяя", b.a || "яяя") || c(a.t, b.t), long: (a, b) => b.d - a.d, short: (a, b) => (a.d || 1e9) - (b.d || 1e9)}[sort])
         view = v
+        requestCovers(100)
     }
-    function play(i) { const t = view[i]; if (cur && t && cur.u === t.u) dk.toggle(); else App.playList(view, i, key) }
+    function play(i) { const t = view[i]; if (cur && t && cur.u === t.u) dk.toggle(); else if(t) App.playList(view.map(x=>Object.assign({},x,{c:coverFor(x)})), i, key) }
     function sure(t) { return t.k === "cut" ? "Прибрати копію? Сама пісня лишиться" : t.k === "queue" && t.n <= 1 ? "Це єдина пісня поста. Видалити?" : t.k === "done" ? "Прибрати з архіву? У каналі пісня лишиться" : "Видалити в кошик на тиждень?" }
     onSrcChanged: { stopPick(); list.contentY = 0; App.setPref("pl_src", src); if (up) load() }
     onFltChanged: { last = -1; App.setPref("pl_flt", flt); fill() }
     onSortChanged: { last = -1; App.setPref("pl_sort", sort); fill() }
-    onFindChanged: { last = -1; fill() }
+    onFindChanged: { last = -1; searchLater.restart() }
+    Timer { id:searchLater; interval:100; onTriggered:p.fill() }
     property bool up: false
     Component.onCompleted: { up = true; load(); forceActiveFocus() }
     focus: true
@@ -93,25 +128,25 @@ Item {
             from: Theme.pulse ? Theme.mix(Theme.card, Theme.violet, Theme.dark ? .17 : .07) : Theme.card
             to: Theme.card2
         }
-        RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
+        RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.activeCover; visible: !!p.activeCover }
         Column {
             x: 24; y: Theme.pulse ? Math.max(24, Math.min(68, (now.height - height) / 2)) : 24
             width: parent.width - 48; spacing: 0
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: now.art; height: width; radius: Theme.r(16); color: Theme.box
                 Icon { anchors.centerIn: parent; name: "note"; size: 60; color: Theme.faint; weight: 1.1; visible: !ac.ready }
-                RoundImg { id: ac; songTitle: p.cur && p.cur.t || "Music L.F."; anchors.fill: parent; radius: Theme.r(16); source: p.cur ? p.cur.c : "" } }
+                RoundImg { id: ac; songTitle: p.cur && p.cur.t || "Music L.F."; anchors.fill: parent; radius: Theme.r(16); source: p.activeCover } }
             Item { width: 1; height: 18 }
             Txt { width: parent.width; text: p.cur ? p.cur.t : "Нічого не грає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.a || " " : "Обери пісню праворуч"; color: Theme.muted; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.s : " "; color: Theme.link; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter }
             Item { width: 1; height: 14 }
             Slide { width: parent.width; value: p.dk && p.dk.len ? p.dk.pos / p.dk.len : 0; onDone: v => { if (p.dk) p.dk.seek(v) } }
-            Item { width: parent.width; height: 18; Txt { text: App.dur(p.dk ? p.dk.pos : 0); font.pixelSize: 12; color: Theme.muted } Txt { anchors.right: parent.right; text: App.dur(p.dk ? p.dk.len : 0); font.pixelSize: 12; color: Theme.muted } }
+            Item { width: parent.width; height: 18; Txt { text: p.dk && p.dk.preparing ? "Готую файл…" : App.dur(p.dk ? p.dk.pos : 0); font.pixelSize: 12; color: Theme.muted } Txt { anchors.right: parent.right; text: App.dur(p.dk ? p.dk.len : 0); font.pixelSize: 12; color: Theme.muted } }
             Item { width: 1; height: 8 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "shuffle"; on: !!p.dk && p.dk.shuffle; tip: "Навмання"; onClicked: if (p.dk) p.dk.setShuffle(!p.dk.shuffle) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "prev"; tip: "Попередня"; onClicked: if (p.dk) p.dk.prev() }
-                Round { big: true; icon: p.dk && p.dk.playing ? "pause" : "play"; onClicked: if (p.cur) p.dk.toggle(); else p.play(0) }
+                Round { big: true; icon: p.dk && p.dk.activePlay ? "pause" : "play"; onClicked: if (p.cur) p.dk.toggle(); else p.play(0) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "next"; tip: "Наступна"; onClicked: if (p.dk) p.dk.next(false) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "repeat"; on: !p.dk || p.dk.repeat > 0; mark: p.dk && p.dk.repeat === 2 ? "1" : ""; tip: ["Без повтору", "Повторювати весь список", "Повторювати одну"][p.dk ? p.dk.repeat : 1]; onClicked: if (p.dk) p.dk.setRepeat((p.dk.repeat + 1) % 3) } }
             Item { width: 1; height: 10 }
@@ -148,6 +183,10 @@ Item {
         Txt { anchors { right: parent.right; rightMargin: 18 } y: 12; height: 32; visible: box.width > 860; text: p.view.length === p.items.length ? App.num(p.items.length) : p.view.length + " із " + p.items.length; color: Theme.muted; font.pixelSize: 13 }
         ListView {
             id: list
+            objectName: "playerTrackList"
+            onContentYChanged:p.requestCovers(100)
+            onHeightChanged:p.requestCovers(100)
+            onVisibleChanged:if(visible)p.requestCovers(100)
             x: 8; y: hr.y + 5; width: parent.width - 16; height: parent.height - y - 8; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.view; bottomMargin: 6
             delegate: Rectangle {
                 id: r
@@ -165,7 +204,7 @@ Item {
                 Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: Theme.r(1.5); color: Theme.pulse ? Theme.accent2 : Theme.link; anchors.verticalCenter: parent.verticalCenter
                     height: Theme.pulse ? [8, 15, 11][index] : 5
                     SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing && Theme.motion; loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
-                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; songTitle: r.modelData.t || ""; anchors.fill: parent; radius: Theme.r(8); source: r.modelData.c }
+                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; songTitle: r.modelData.t || ""; anchors.fill: parent; radius: Theme.r(8); source: p.coverFor(r.modelData) }
                     Rectangle { visible: p.picking && rh.hovered; anchors.fill: parent; color: "#99000000"; Icon { anchors.centerIn: parent; name: r.on && !!p.dk && p.dk.playing ? "pause" : "play"; size: 18; color: "white" } } }
                 Column { x: 98; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 98 - rt.width - 14
                     Row { spacing: 7; Txt { text: r.modelData.t; font.weight: 600; width: Math.min(implicitWidth, r.width - 150 - rt.width); color: r.on ? Theme.link : Theme.text } Tag { visible: r.modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } }

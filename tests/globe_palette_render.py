@@ -29,7 +29,7 @@ def render():
     prog=ctx.program(vertex_shader=vertex,fragment_shader=frag)
     vao=ctx.vertex_array(prog,[])
     fbo=ctx.simple_framebuffer((n,n),components=4)
-    ubo=ctx.buffer(reserve=208);ubo.bind_to_uniform_block(0)
+    ubo=ctx.buffer(reserve=224);ubo.bind_to_uniform_block(0)
     for i,file in enumerate(("earth.png","region.png","borders.png"),1):
         im=Image.open(SRC/"native"/file).convert("RGB")
         tex=ctx.texture(im.size,3,im.tobytes());tex.build_mipmaps();tex.use(i)
@@ -46,10 +46,10 @@ def render():
             profiles.append(tuple(t[x] for x in ("ga","gm","gb")))
             for day in (False,True):
                 for flat in (False,True):
-                    buf=struct.pack("52f",*([0.]*16),1.,96.,3.,float(day),float(flat),1.,
+                    buf=struct.pack("56f",*([0.]*16),1.,96.,3.,float(day),float(flat),1.,
                                     2. if key=="neon" else float(t["globe"]),t["gk"],1.,0.,
                                     n,n,n/2,n/2,math.radians(21),math.radians(28),
-                                    *rgba(t["nbg"]),*rgba(t["ga"]),*rgba(t["gm"]),*rgba(t["gb"]),*rgba(t["nacc"]))
+                                    *rgba(t["nbg"]),*rgba(t["ga"]),*rgba(t["gm"]),*rgba(t["gb"]),*rgba(t["nacc"]),.72,0.,0.,0.)
                     ubo.write(buf);fbo.use();vao.render(vertices=3)
                     img=Image.frombytes("RGBA",(n,n),fbo.read(components=4)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
                     a=np.asarray(img)[:,:,:3].astype(float)
@@ -63,8 +63,8 @@ def render():
         print(key,"OK")
     # Verify a detailed geographic view is not broken by additional uniforms.
     t=looks.tokens("clay",False)
-    buf=struct.pack("52f",*([0.]*16),1.,800.,3.,1.,0.,1.,1.,t["gk"],8.,1.,n,n,n/2,n/2,
-                    math.radians(31),math.radians(49),*rgba(t["nbg"]),*rgba(t["ga"]),*rgba(t["gm"]),*rgba(t["gb"]),*rgba(t["nacc"]))
+    buf=struct.pack("56f",*([0.]*16),1.,800.,3.,1.,0.,1.,1.,t["gk"],8.,1.,n,n,n/2,n/2,
+                    math.radians(31),math.radians(49),*rgba(t["nbg"]),*rgba(t["ga"]),*rgba(t["gm"]),*rgba(t["gb"]),*rgba(t["nacc"]),.72,0.,0.,0.)
     ubo.write(buf);fbo.use();vao.render(vertices=3)
     img=Image.frombytes("RGBA",(n,n),fbo.read(components=4))
     assert np.asarray(img)[:,:,:3].std()>7

@@ -35,12 +35,15 @@ def state():
               "u": bs._reg(s["path"]), "c": bs._cover(s["path"]) if k < 300 else "", "dup": s["rel"] in dup}
              for k, s in enumerate(lib["songs"])]
     bs._want_probe([v["path"] for v in lib["videos"][:400]])
-    try:  # перегляд HEVC-відео готується наперед, у фоні — тоді вони відкриваються одразу
-        import tgview
-
-        tgview.warm([v["path"] for v in lib["videos"][:150]])
-    except Exception:
-        pass
+    # This eager transcode was for the legacy browser. Native Qt reads local
+    # files directly and does not use these copies; on a laptop, warming 150
+    # clips was wasting CPU/disk for videos that might never be opened.
+    if not frame.LAZY["covers"]:
+        try:
+            import tgview
+            tgview.warm([v["path"] for v in lib["videos"][:150]])
+        except Exception:
+            pass
     vdir, mdir = lib["dirs"]
     return {"ok": True, "videos": vids, "songs": songs, "busy": lib["busy"],
             "probe": {v["rel"]: bs.probe(v["path"]) for v in lib["videos"]},

@@ -12,7 +12,11 @@ from pathlib import Path
 
 _T = threading.local()
 _NO = object()
-LAZY = {"covers": False}  # нове вікно вмикає: неготові обкладинки малюються у фоні, список на них не чекає
+LAZY = {"covers": False}  # native UI switches lazy covers on
+# Only speculative visual work uses this gate. Posting, encoding requested
+# by the user, the scheduler and Telegram bots do not depend on window focus.
+VISUAL_ACTIVE = threading.Event()
+VISUAL_ACTIVE.set()
 
 
 @contextmanager

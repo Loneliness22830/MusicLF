@@ -1,6 +1,8 @@
 """Екран очікування: диспетчерська з глобусом. Тут — лише дані (усе справжнє: черга, відкладені в Telegram,
 архів, перегляди, підписники) і показ вікна; сам вигляд — у standbystudio_ui.py, карта Землі — у globe_data.py."""
 import time
+import threading
+from functools import lru_cache
 from datetime import timedelta
 import frame
 
@@ -110,6 +112,7 @@ def _title(folder):
 # ---------------------------------------------------------------------
 BARS = 180
 _WAVES = {"busy": set()}
+_WAVE_LOCK = threading.Lock()
 
 
 def _measure(path):
@@ -124,7 +127,7 @@ def _measure(path):
     if not ff:
         return ""
     with media._FF_SLOTS:
-        r = subprocess.run([ff, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"],
+        r = subprocess.run([ff, "-v", "error", "-threads", "1", "-i", str(path), "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"],
                            capture_output=True, timeout=120, creationflags=media.FF_FLAGS)
     x = np.frombuffer(r.stdout[:len(r.stdout) // 2 * 2], dtype=np.int16).astype(np.float32)
     if len(x) < BARS * 40:
@@ -138,6 +141,7 @@ def _measure(path):
     return base64.b64encode((255 * (.10 + .90 * v)).astype(np.uint8).tobytes()).decode()
 
 
+@lru_cache(maxsize=64)
 def _strip(raw):
     """Хвиля як картинка 180×1: її читає шейдер корони."""
     import base64
@@ -150,6 +154,7 @@ def _strip(raw):
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+@lru_cache(maxsize=1)
 def _calm():
     """Спокійна хвиля, коли справжньої немає: порожня черга, пост без пісні або немає ffmpeg."""
     import math
@@ -170,26 +175,37 @@ def wave(folder):
     path = next((s for s in songs if not library.is_8d(s.name)), songs[0] if songs else None)
     if path is None:
         return "", False
-    got = memo.get("crown", path)
-    if got is not None:
-        return (_strip(base64.b64decode(got)) if got else ""), False
-    if not media.ffmpeg_path():  # не запам'ятовуємо: ffmpeg можуть поставити потім
-        return "", False
     key = memo.key("crown", path)
-    if key in _WAVES["busy"]:
-        return "", True
-    _WAVES["busy"].add(key)
+    if key is None:
+        return "", False
+    got = memo.raw(key)
+    if got is not None:
+        if not got:
+            return "", False
+        try:
+            raw = base64.b64decode(got, validate=True)
+            if len(raw) == BARS:
+                return _strip(raw), False
+        except (ValueError, TypeError):
+            pass
+    if not frame.VISUAL_ACTIVE.is_set() or not media.ffmpeg_path():
+        return "", False
+    with _WAVE_LOCK:
+        if _WAVES["busy"]:
+            return "", True  # one analysis at a time; new song is tried on next poll
+        _WAVES["busy"].add(key)
 
     def run():
         try:
-            memo.put("crown", path, _measure(path))
+            memo.raw_put(key, _measure(path))
         except Exception as e:
             from applog import get_logger
 
             get_logger().info("Хвиля пісні %s: %s", path, e)
-            memo.put("crown", path, "")
+            memo.raw_put(key, "")
         finally:
-            _WAVES["busy"].discard(key)
+            with _WAVE_LOCK:
+                _WAVES["busy"].discard(key)
 
     threading.Thread(target=run, name="mlf-crown", daemon=True).start()
     return "", True

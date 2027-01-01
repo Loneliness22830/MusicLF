@@ -112,8 +112,8 @@ def frame(video, at=None, width=1080):
     if at is None:
         got = video_info(video)
         at = (got[0] / 3) if got and got[0] else 1.0
-    cmd = [_ff(), "-v", "error", "-ss", f"{max(0.0, at):.2f}", "-i", str(video), "-frames:v", "1",
-           "-vf", f"scale={width}:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "pipe:1"]
+    cmd = [_ff(), "-v", "error", "-filter_threads", "1", "-threads", "1", "-ss", f"{max(0.0, at):.2f}", "-i", str(video), "-frames:v", "1",
+           "-vf", f"scale={width}:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-threads", "1", "-q:v", "3", "pipe:1"]
     import subprocess
 
     with media._FF_SLOTS:

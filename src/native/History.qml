@@ -14,6 +14,7 @@ Item {
     property var ov: null
     property var cov: ({})
     property var want: []
+    property bool coverBusy:false
     property real most: 1
     readonly property var now: new Date()
     function act(op, extra) { App.call("hs", Object.assign({op: op}, extra || {}), r => { if (r.items) take(r) }) }
@@ -24,7 +25,7 @@ Item {
         fill(); if (sel && (!p || p.id !== sel || was)) load()
         if (was && !s.job && view === "stats") loadOv()
         if (!s.job && s.msg && s.msg.kind === "ok") { App.toast(s.msg.text, ""); s.msg = null; App.call("hs", {op: "seen"}) }
-        poll.interval = s.job ? 800 : 60000; poll.restart()
+        poll.interval = s.job ? 800 : 60000; if(App.visualActive)poll.restart()
     }
     function load() { const id = sel; if (id) App.call("hs", {op: "post", id: id}, r => { if (r.ok && id === sel) { p = r.post; if (p.vpath && !p.probe) again.restart() } }) }
     function loadOv() { App.call("hs", {op: "overview"}, r => { if (r.ok) ov = r }) }
@@ -41,12 +42,37 @@ Item {
         v.forEach(x => { const k = x.dt.slice(0, 10); if (flt !== "top" && k !== prev) { out.push({day: day(k)}); prev = k } out.push({p: x}); top = Math.max(top, x.views || 0) })
         most = top; const y = list.contentY; rows = out; list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height))
     }
-    function cover(id) { if (cov[id] === undefined && !want.includes(id)) { want.push(id); ask1.restart() } }
-    Timer { id: ask1; interval: 60; onTriggered: { const ids = h.want; h.want = []; App.call("hs", {op: "covers", ids: ids}, r => { if (!r.covers) return; h.cov = Object.assign({}, h.cov, r.covers); const no = ids.filter(i => h.cov[i] === undefined); if (no.length) { h.want = h.want.concat(no.filter(i => !h.want.includes(i))); ask1.interval = 900; ask1.restart() } else ask1.interval = 60 }) } }
+    function cover(id) { if (cov[id] === undefined && !want.includes(id)) { want.push(id); if(App.visualActive && !coverBusy)ask1.restart() } }
+    Timer { id:ask1; interval:100
+        onTriggered:{
+            if(!App.visualActive || h.coverBusy || !h.want.length)return
+            const ids=h.want.splice(0,32);h.coverBusy=true
+            App.call("hs",{op:"covers",ids:ids},r=>{
+                h.coverBusy=false
+                if(!r.covers)return
+                h.cov=Object.assign({},h.cov,r.covers)
+                const no=ids.filter(i=>h.cov[i]===undefined)
+                h.want=h.want.concat(no.filter(i=>!h.want.includes(i)))
+                if(App.visualActive && h.want.length){ask1.interval=no.length?900:100;ask1.restart()}
+            })
+        }
+    }
     Timer { id: again; interval: 1500; onTriggered: h.load() }
-    Timer { id: poll; interval: 60000; onTriggered: { if (!App.foreground) { restart(); return } h.act("state") } }
+    function pollNow(){
+        if(!App.visualActive)return
+
+        if(!s || !s.job){act("state");return}
+        App.call("hs",{op:"progress"},r=>{
+            if(!r.ok){if(App.visualActive)poll.restart();return}
+            if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+            else act("state")
+        })
+    }
+    Timer { id:poll; interval:60000; onTriggered:h.pollNow() }
+    Connections { target:App;function onVisualActiveChanged(){if(App.visualActive && h.s){h.pollNow();if(h.want.length)ask1.restart()}else{poll.stop();ask1.stop();again.stop()}} }
     onFltChanged: { App.setPref("h_flt", flt); if (s) fill() }
-    onFindChanged: if (s) fill()
+    onFindChanged: searchLater.restart()
+    Timer { id:searchLater; interval:100; onTriggered:if(h.s)h.fill() }
     onViewChanged: { App.setPref("h_view", view); App.freeFiles(); if (view === "stats") loadOv() }
     Component.onCompleted: { App.open("hs", null, r => { if (r.items) take(r) }); if (view === "stats") loadOv() }
 
