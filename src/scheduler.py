@@ -265,7 +265,7 @@ def swap_posts(a, b):
         return True
 
 
-def delete_post(folder, forever=False, renumber=True):
+def delete_post(folder, forever=False, renumber=True, fallback_forever=True):
     """Прибирає пост із черги (у кошик на 7 днів; forever=True — назавжди) і перенумеровує чергу
     (renumber=False — якщо постів багато: тоді один раз у кінці)."""
     from queueutil import QUEUE_LOCK, renumber_queue
@@ -280,7 +280,10 @@ def delete_post(folder, forever=False, renumber=True):
                 import trash
 
                 slot = trash.put_post(folder)
-            except Exception as e:  # кошик недоступний — як раніше, просто видаляємо
+            except Exception as e:  # для підтвердженої дії з бота не видаляємо назавжди без згоди
+                if not fallback_forever:
+                    log.warning("Кошик недоступний, пост %s не видалено: %s",folder.name,e)
+                    return False
                 log.warning("Кошик: %s; пост %s видалено назавжди", e, folder.name)
                 shutil.rmtree(folder, ignore_errors=True)
                 slot = None
