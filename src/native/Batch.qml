@@ -61,7 +61,13 @@ Item {
         x: 34; y: 108; width: parent.width - 68; height: parent.height - y - 26; visible: !!b.s
         Card { anchors.fill: parent; radius: Theme.r(16); }
 
-        Column { visible: !b.has; anchors.centerIn: parent; spacing: 9; width: 460
+        PulseWave {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: emptyHint.y + 20 - height/2; width: parent.width - 36
+            height: Math.min(158, width*.23, parent.height*.4)
+            visible: emptyHint.visible; hollow: true; opacity: .87
+        }
+        Column { id: emptyHint; visible: !b.has; anchors.centerIn: parent; spacing: 9; width: 460
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "batch"; size: 42; color: Theme.ico; weight: 1.2 }
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "У папках поки порожньо"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
             Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.3; color: Theme.muted; text: b.s ? "Відео (mp4) клади в папку «" + b.s.dirs.video + "», пісні (mp3) — у «" + b.s.dirs.music + "». Або надішли їх боту в Telegram." : "" }

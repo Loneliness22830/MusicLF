@@ -498,7 +498,11 @@ class Bridge(QObject):
                 p.setRenderHint(QPainter.RenderHint.Antialiasing)
                 g = QLinearGradient(0, 0, n, n)
                 a = QColor(t["accent"])
-                if t["look"] in ("neon", "orbit", "future"):  # темний значок зі світними стовпчиками
+                if t["look"] == "pulse" and not t.get("own"):
+                    g.setColorAt(0, QColor(t["pulseStart"]))
+                    g.setColorAt(1, QColor(t["pulseEnd"]))
+                    bar = QColor(t["on"])
+                elif t["look"] in ("neon", "orbit", "future"):  # темний значок зі світними стовпчиками
                     g.setColorAt(0, QColor(t["nhot"]))
                     g.setColorAt(1, QColor(t["nbg"]))
                     bar = a

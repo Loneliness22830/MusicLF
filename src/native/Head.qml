@@ -16,7 +16,12 @@ Item {
         TapHandler { onTapped: App.back() }
         Tip { text: "Назад: " + App.name(App.hist[App.hist.length - 1] || ""); shown: bh.hovered }
     }
-    Txt { x: bk.visible ? 52 : 0; y: -4; height: 46; text: h.title; color: Theme.outInk; font.pixelSize: Theme.px(48, 31); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
+    PulseWave {
+        x: heading.x + heading.implicitWidth + 34; y: -21
+        width: Math.max(0, h.width - x - right.width - 24); height: 72
+        visible: width >= 210; opacity: Theme.dark ? .83 : .68
+    }
+    Txt { id: heading; x: bk.visible ? 52 : 0; y: -4; height: 46; text: h.title; color: Theme.outInk; font.pixelSize: Theme.px(48, 31); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
     Txt { y: 46; text: h.sub; font.pixelSize: 13; color: Theme.outMuted; width: parent.width - right.width - 20 }
     Row { id: right; anchors.right: parent.right; y: 2; spacing: 8 }
 }

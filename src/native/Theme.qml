@@ -5,6 +5,10 @@ import QtQuick
 QtObject {
     property var c: backend.theme
     readonly property string look: c.look
+    // Галерея налаштувань успадковує палітру, але лишається без декоративних хвиль.
+    readonly property bool pulse: deco === "pulse" && App.page !== "settings"
+    readonly property color pink: dark ? "#ff53c5" : "#c1269f"
+    readonly property color violet: dark ? "#9864ff" : "#6934de"
     readonly property bool dark: c.mode === "dark"
     readonly property bool motion: c.motion
     readonly property bool lite: c.lite
@@ -43,7 +47,7 @@ QtObject {
     readonly property color warnInk: c.warnInk
     readonly property color badInk: c.badInk
     readonly property color danger: "#cf1f12"
-    readonly property color tg: dark ? "#9d89ff" : "#5b3df5"
+    readonly property color tg: pulse ? accent2 : dark ? "#9d89ff" : "#5b3df5"
     readonly property real selK: c.selK
     // меню
     readonly property color railInk: c.rink

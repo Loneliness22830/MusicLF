@@ -4,6 +4,30 @@ import QtQuick
 Item {
     id: b
     property int mode: Theme.back
+    Loader {
+        active: visible && Theme.pulse && !Theme.lite
+        width: parent.width; height: Math.min(490, parent.height)
+        sourceComponent: Canvas {
+            readonly property bool dark: Theme.dark
+            onDarkChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                function halo(x, y, r, col, amount) {
+                    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+                    g.addColorStop(0, Qt.alpha(col, amount))
+                    g.addColorStop(1, Qt.alpha(col, 0))
+                    ctx.fillStyle = g
+                    ctx.fillRect(0, 0, width, height)
+                }
+                halo(width*.24, -60, height, "#7f31fa", dark ? .23 : .15)
+                halo(width*.53, -100, height*.77, "#ed219b", dark ? .14 : .10)
+                halo(width*.84, -90, height*.88, "#00deff", dark ? .11 : .13)
+            }
+        }
+    }
     ShaderEffect {
         anchors.fill: parent; visible: b.mode > 0 && !Theme.lite && status !== ShaderEffect.Error
         property real uMode: b.mode

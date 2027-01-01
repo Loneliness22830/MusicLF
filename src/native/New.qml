@@ -93,7 +93,7 @@ Item {
                         readonly property bool on: !!modelData.u && App.songOn && App.song === modelData.u
                         width: parent.width; height: 58; radius: Theme.r(11); color: Theme.card
                         Rectangle { x: 8; y: 8; width: 42; height: 42; radius: Theme.r(9); color: Theme.box
-                            Icon { anchors.centerIn: parent; visible: !fc.ready; name: fr.modelData.video ? "film" : "note"; size: 19; color: Theme.faint } RoundImg { id: fc; anchors.fill: parent; radius: Theme.r(9); source: fr.modelData.c || "" } }
+                            Icon { anchors.centerIn: parent; visible: !fc.ready; name: fr.modelData.video ? "film" : "note"; size: 19; color: Theme.faint } RoundImg { id: fc; songTitle: fr.modelData.video ? "" : fr.modelData.name || ""; anchors.fill: parent; radius: Theme.r(9); source: fr.modelData.c || "" } }
                         Column { x: 62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62 - fr2.width - 22; spacing: 2
                             Txt { width: parent.width; text: fr.modelData.name; font.weight: 600; elide: Text.ElideMiddle }
                             Row { spacing: 8; Txt { text: (fr.modelData.video ? "відео" : fr.modelData.e8 ? "пісня, 8D" : "пісня") + (fr.modelData.d ? " · " + App.dur(fr.modelData.d) : "") + " · " + String(fr.modelData.mb).replace(".", ",") + " МБ"; font.pixelSize: 12; color: Theme.muted }
@@ -107,15 +107,21 @@ Item {
                     id: zone
                     readonly property bool hot: drop.containsDrag
                     width: parent.width; height: n.some ? 64 : 168
+                    PulseWave {
+                        visible: !n.some; hollow: true; opacity: zone.hot || zh.hovered ? 1 : .75
+                        x: 4; y: zoneHint.y + 23 - height/2; width: zone.width - 8; height: 90
+                    }
                     Shape { anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
                         ShapePath { strokeColor: zone.hot ? Theme.accent : zh.hovered ? Theme.muted : Theme.line2; strokeWidth: zone.hot ? 2 : 1.4; strokeStyle: ShapePath.DashLine; dashPattern: [5, 4]; fillColor: zone.hot ? Theme.a(Theme.accent, .16) : zh.hovered ? Theme.a(Theme.text, .03) : "transparent"
                             PathRectangle { x: 1; y: 1; width: zone.width - 2; height: zone.height - 2; radius: Theme.r(13) } } }
                     HoverHandler { id: zh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.pickFiles("media") }
-                    Column { visible: !n.some; anchors.centerIn: parent; spacing: 7
+                    Column { id: zoneHint; visible: !n.some; anchors.centerIn: parent; spacing: 7
                         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 46; height: 46; radius: Theme.r(13); color: Theme.a(Theme.accent, .2); Icon { anchors.centerIn: parent; name: zone.hot ? "down" : "plus"; size: 22; color: Theme.link } }
                         Txt { anchors.horizontalCenter: parent.horizontalCenter; text: zone.hot ? "Відпускай" : "Перетягни сюди відео й пісні або клацни, щоб обрати"; font.weight: 600 }
-                        Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "mp4 і mp3 можна разом. Програма бере копії, твої файли лишаються на місці"; font.pixelSize: 13; color: Theme.muted } }
+                        Txt { anchors.horizontalCenter: parent.horizontalCenter; width: Theme.pulse ? zone.width - 32 : implicitWidth
+                            wrapMode: Theme.pulse ? Text.WordWrap : Text.NoWrap; horizontalAlignment: Theme.pulse ? Text.AlignHCenter : Text.AlignLeft
+                            text: "mp4 і mp3 можна разом. Програма бере копії, твої файли лишаються на місці"; font.pixelSize: 13; color: Theme.muted } }
                     Row { visible: n.some; anchors.centerIn: parent; spacing: 10
                         Icon { name: zone.hot ? "down" : "plus"; size: 17; color: Theme.link; anchors.verticalCenter: parent.verticalCenter }
                         Txt { text: zone.hot ? "Відпускай" : "Додати ще або замінити відео"; color: Theme.text2; font.weight: 500 } }

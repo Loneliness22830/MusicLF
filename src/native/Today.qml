@@ -89,8 +89,17 @@ Item {
                         readonly property var song: p.songs.filter(x => !x.e8)[0] || p.songs[0] || null
                         readonly property string frame: p.probe && p.probe.th || ""
                         readonly property string cover: (song || {}).c || ""
-                        Card { anchors.fill: parent; radius: Theme.r(16); }
-                        Column { visible: !t.nx; anchors.centerIn: parent; spacing: 8
+                        Card {
+                            anchors.fill: parent; radius: Theme.r(16)
+                            from: Theme.pulse ? Theme.mix(Theme.card, Theme.violet, Theme.dark ? .19 : .08) : Theme.card
+                            to: Theme.card2
+                            edge: Theme.pulse ? Theme.a(Theme.violet, .62) : Theme.edge
+                        }
+                        PulseWave {
+                            x: 10; y: emptyHint.y + 20 - height/2; width: parent.width - 20
+                            height: 102; hollow: true; visible: emptyHint.visible
+                        }
+                        Column { id: emptyHint; visible: !t.nx; anchors.centerIn: parent; spacing: 8
                             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "queue"; size: 40; color: Theme.ico; weight: 1.2 }
                             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Запланованих постів немає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
                             Txt { anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; text: t.s && t.s.week && t.s.week.no_time ? "У черзі є пости без часу: " + t.s.week.no_time + " — признач їм час у «Черзі»" : "Склади пост або надішли файли боту" } }
@@ -99,27 +108,29 @@ Item {
                             visible: !!t.nx; x: 18; y: 18; height: parent.height - 36; radius: Theme.r(13); color: Theme.box
                             width: hero.frame ? Math.round(height * 9 / 16) : Math.min(height, hero.width * .3)
                             Icon { anchors.centerIn: parent; visible: !pim.ready; name: hero.song ? "note" : "film"; size: 40; color: Theme.faint; weight: 1.2 }
-                            RoundImg { id: pim; anchors.fill: parent; radius: Theme.r(13); source: hero.frame || hero.cover }
+                            RoundImg { id: pim; songTitle: hero.song && hero.song.t || ""; anchors.fill: parent; radius: Theme.r(13); source: hero.frame || hero.cover }
                             HoverHandler { cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: t.openPost(hero.p.id) }
                         }
                         Item {
                             visible: !!t.nx; x: pic.x + pic.width + 22; y: 18; width: parent.width - x - 20; height: parent.height - 36
                             Row { spacing: 7; height: 20
-                                Txt { height: 20; text: "НАСТУПНИЙ ПОСТ"; font.pixelSize: 12; font.family: Theme.label; font.weight: Theme.lw; font.letterSpacing: Theme.ls; color: Theme.muted; rightPadding: 4 }
+                                Txt { height: 20; text: "НАСТУПНИЙ ПОСТ"; font.pixelSize: 12; font.family: Theme.label; font.weight: Theme.lw; font.letterSpacing: Theme.pulse ? 1.35 : Theme.ls; color: Theme.pulse ? Theme.link : Theme.muted; rightPadding: 4 }
                                 Tag { visible: hero.p.kind === "tg"; text: "у Telegram"; ink: Theme.tg }
                                 Tag { visible: hero.p.target === "test"; text: "тестовий канал"; ink: Theme.warn }
                                 Tag { visible: hero.p.songs.some(x => x.e8); text: "8D"; ink: Theme.link }
                                 Tag { visible: !!hero.p.err; text: "помилка"; ink: Theme.bad } }
                             Txt { y: 27; width: parent.width; text: hero.song ? hero.song.t : hero.p.vpath ? "Лише відео" : "Порожній пост"; font.pixelSize: Theme.px(27, 23); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
                             Txt { y: 58; width: parent.width; text: (hero.song && hero.song.a ? hero.song.a + " · " : "") + (hero.p.kind === "tg" ? "вийде сам, навіть коли ПК вимкнений" : "№" + hero.p.name); color: Theme.muted }
-                            Txt { id: cd; y: 82; text: !t.nx ? "" : t.late ? (hero.p.err ? "Не вийшов" : t.s.paused ? "На паузі" : "Ось-ось вийде") : t.wait(t.nx.ts - t.now - t.skew); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(t.late ? 34 : 54, t.late ? 28 : 42); color: t.late && hero.p.err ? Theme.badInk : t.s && t.s.paused ? Theme.warnInk : Theme.text; elide: Text.ElideNone }
+                            Txt { id: cd; y: 82; text: !t.nx ? "" : t.late ? (hero.p.err ? "Не вийшов" : t.s.paused ? "На паузі" : "Ось-ось вийде") : t.wait(t.nx.ts - t.now - t.skew); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; font.pixelSize: Theme.px(t.late ? 34 : 54, t.late ? 28 : 42); color: t.late && hero.p.err ? Theme.badInk : t.s && t.s.paused ? Theme.warnInk : Theme.pulse ? Theme.accent2 : Theme.text; elide: Text.ElideNone }
                             Txt { anchors { left: cd.right; leftMargin: 14; baseline: cd.baseline } width: parent.width - x; text: (t.nx ? t.nx.when : "") + (t.s && t.s.paused && !t.late ? " · на паузі" : ""); color: Theme.text2; font.weight: 500 }
                             Row {
+                                id: actions
+                                readonly property bool full: Theme.pulse ? parent.width >= publish.width + skip.width + openPost.width + spacing*2 : hero.width > 640
                                 visible: hero.p.kind === "queue" && t.ask === ""; anchors.bottom: parent.bottom; spacing: 8
-                                Btn { text: "Опублікувати зараз"; icon: "play"; kind: "acc"; implicitHeight: 36; onClicked: t.ask = "now" }
-                                Btn { text: "На наступний вільний час"; implicitHeight: 36; visible: hero.width > 640; tip: "Пост пропускає свій час і стає на найближчий вільний після нього"; onClicked: t.act("skip", {id: hero.p.id}) }
-                                Btn { icon: "right"; visible: hero.width <= 640; implicitHeight: 36; tip: "На наступний вільний час"; onClicked: t.act("skip", {id: hero.p.id}) }
-                                Btn { text: "Відкрити"; implicitHeight: 36; tip: "Показати цей пост у «Черзі»"; onClicked: t.openPost(hero.p.id) }
+                                Btn { id: publish; text: "Опублікувати зараз"; icon: "play"; kind: "acc"; implicitHeight: 36; onClicked: t.ask = "now" }
+                                Btn { id: skip; text: "На наступний вільний час"; implicitHeight: 36; visible: actions.full; tip: "Пост пропускає свій час і стає на найближчий вільний після нього"; onClicked: t.act("skip", {id: hero.p.id}) }
+                                Btn { icon: "right"; visible: !actions.full; implicitHeight: 36; tip: "На наступний вільний час"; onClicked: t.act("skip", {id: hero.p.id}) }
+                                Btn { id: openPost; text: "Відкрити"; implicitHeight: 36; tip: "Показати цей пост у «Черзі»"; onClicked: t.openPost(hero.p.id) }
                             }
                             Btn { visible: hero.p.kind === "tg"; anchors.bottom: parent.bottom; text: "Відкрити"; implicitHeight: 36; onClicked: t.openPost(hero.p.id) }
                             Rectangle {

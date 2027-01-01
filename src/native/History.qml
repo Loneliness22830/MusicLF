@@ -64,7 +64,13 @@ Item {
         id: win
         visible: !!h.s && h.view === "posts"; x: 34; y: st.visible ? st.y + st.height + 12 : 108; width: parent.width - 68; height: parent.height - y - 26
         Card { anchors.fill: parent; radius: Theme.r(16); }
-        Column { visible: !!h.s && !h.s.items.length; anchors.centerIn: parent; spacing: 8
+        PulseWave {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: emptyHint.y + 20 - height/2; width: parent.width - 36
+            height: Math.min(158, width*.23, parent.height*.4)
+            visible: emptyHint.visible; hollow: true; opacity: .87
+        }
+        Column { id: emptyHint; visible: !!h.s && !h.s.items.length; anchors.centerIn: parent; spacing: 8
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "history"; size: 42; color: Theme.ico; weight: 1.2 } Txt { text: "Опублікованих постів ще немає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws} Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Історія з'явиться після першої публікації"; color: Theme.muted } }
         Item {
             id: tools
@@ -81,7 +87,7 @@ Item {
                 Row { visible: !r.p; x: 10; height: 38; spacing: 10; Txt { height: 38; topPadding: 8; text: (r.modelData.day || "").toUpperCase(); font.pixelSize: 12; font.family: Theme.label; font.weight: Theme.lw; font.letterSpacing: Theme.ls; color: Theme.muted } Rectangle { y: 22; height: 1; width: Math.max(0, r.width - x - 22); color: Theme.line } }
                 Rectangle { visible: !!r.p; x: 2; width: parent.width - 14; height: 64; radius: Theme.r(11); color: r.on ? Theme.mix(Theme.card, Theme.accent, Theme.selK) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"; opacity: r.p && r.p.removed ? .6 : 1
                     Rectangle { visible: r.on; width: 3; height: 42; radius: Theme.r(2); anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
-                    Rectangle { x: 10; y: 7; width: 50; height: 50; radius: Theme.r(9); color: Theme.box; Icon { anchors.centerIn: parent; visible: !th.ready; name: "note"; size: 21; color: Theme.faint } RoundImg { id: th; anchors.fill: parent; radius: Theme.r(9); source: r.p && h.cov[r.p.id] || "" } }
+                    Rectangle { x: 10; y: 7; width: 50; height: 50; radius: Theme.r(9); color: Theme.box; Icon { anchors.centerIn: parent; visible: !th.ready; name: "note"; size: 21; color: Theme.faint } RoundImg { id: th; songTitle: r.p && r.p.title || ""; anchors.fill: parent; radius: Theme.r(9); source: r.p && h.cov[r.p.id] || "" } }
                     Column { x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - rt.width - 20; spacing: 4
                         Txt { width: parent.width; text: r.p ? App.clean(r.p.title) : ""; font.weight: 600 }
                         Row { spacing: 5; Txt { visible: h.flt === "top"; text: r.p ? r.p.dt.slice(8, 10) + "." + r.p.dt.slice(5, 7) : ""; font.pixelSize: 12; color: Theme.muted; rightPadding: 4 } Tag { visible: !!r.p && r.p.via === "Telegram"; text: "Telegram"; ink: Theme.tg } Tag { visible: !!r.p && r.p.test; text: "тест"; ink: Theme.warn } Tag { visible: !!r.p && r.p.removed; text: "прибрано"; ink: Theme.muted } Tag { visible: !!r.p && r.p.best; text: "топ"; ink: Theme.goodInk } Tag { visible: !!r.p && r.p.keep && h.s.auto_del > 0; text: "лишається"; ink: Theme.link } } }

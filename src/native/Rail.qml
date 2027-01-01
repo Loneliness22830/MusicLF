@@ -72,7 +72,16 @@ Item {
                         readonly property bool bad: !!((rail.st.bad || {})[modelData.key])
                         x: rail.afloat ? 7 : 10; width: panel.width - x * 2; height: rail.tiles ? rail.tileH : rail.afloat ? 42 : 44; radius: Theme.r(11)
                         color: on ? Theme.railOn : itemh.hovered ? Theme.railHot : "transparent"
-                        border.width: rail.tiles ? 1 : 0; border.color: on ? Theme.accent : Theme.railHair
+                        border.width: rail.tiles || (Theme.pulse && on) ? 1 : 0; border.color: Theme.pulse ? Theme.a(Theme.violet, .55) : on ? Theme.accent : Theme.railHair
+                        Rectangle {
+                            visible: Theme.pulse && parent.on
+                            anchors.verticalCenter: parent.verticalCenter; x: -10; width: 4; height: 25; radius: 2
+                            color: Theme.accent2
+                            Loader {
+                                active: parent.visible && !Theme.lite; anchors.fill: parent; z: -1
+                                sourceComponent: RectangularShadow { radius: 2; blur: 13; color: Theme.accent2 }
+                            }
+                        }
                         readonly property color hue: on ? Theme.railOnInk : Theme.railInk
                         Behavior on color { ColorAnimation { duration: 110 } }
                         Icon { id: ic; readonly property real y0: (rail.tileH - 38) / 2; x: rail.mid - parent.x - 11; y: rail.tiles ? y0 + 8 * panel.k : (parent.height - height) / 2; name: modelData.key; size: 22
@@ -108,7 +117,7 @@ Item {
             Rectangle { width: panel.width; height: 1; color: Theme.railHair }
             Rectangle { width: panel.width * (mini.dk && mini.dk.len ? mini.dk.pos / mini.dk.len : 0); height: 2; color: Theme.accent }
             Rectangle { x: rail.mid - 22; y: 16; width: 44; height: 44; radius: Theme.r(11); color: Theme.railHot
-                RoundImg { anchors.fill: parent; radius: Theme.r(11); source: mini.m ? mini.m.c : "" }
+                RoundImg { anchors.fill: parent; radius: Theme.r(11); songTitle: mini.m && mini.m.t || ""; source: mini.m ? mini.m.c : "" }
                 Rectangle { anchors.fill: parent; radius: Theme.r(11); color: Qt.rgba(0, 0, 0, mh.hovered || !(mini.dk && mini.dk.playing) ? .5 : .12) }
                 Icon { anchors.centerIn: parent; name: "note"; size: 19; color: "#fff"; visible: !(mini.m && mini.m.c) && !mh.hovered && !!mini.dk && mini.dk.playing }
                 Icon { anchors.centerIn: parent; name: mini.dk && mini.dk.playing ? "pause" : "play"; size: 20; color: "#fff"; visible: mh.hovered || !(mini.dk && mini.dk.playing) }
