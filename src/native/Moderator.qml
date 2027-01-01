@@ -24,7 +24,7 @@ Item {
         loaded = true
         if (op === "connect") token.text = ""
         if (!event || !rows.some(x => x.id === selected)) selected = rows.length ? rows[0].id : ""
-        if (op && op !== "state") App.toast("Налаштування / дія збережені", "")
+        if (op && op !== "state") App.toast(op === "diagnose" ? "Перевірку виконано" : op === "test" ? "Тест надіслано до чату" : "Налаштування / дія збережені", "")
     }
     function request(op, values) {
         if (busy) return
@@ -51,9 +51,14 @@ Item {
         Btn { objectName: "modToggle"; text: m.st.enabled ? "Зупинити" : "Запустити"; icon: m.st.enabled ? "pause" : "play"; kind: m.st.enabled ? "red" : "acc"; enabled: !!m.st.configured && !m.busy; onClicked: m.ask(m.st.enabled ? "disable" : "enable", m.st.enabled ? "Зупинити моніторинг коментарів?" : "Запустити бота лише в чаті «" + m.st.chat_title + "»?") }
     }
     Seg {
+        id: views
         x: 34; y: 107; cell: 35; value: m.view
         items: [{k:"journal", t:"Журнал (" + (m.st.pending || 0) + ")", icon:"list"},{k:"settings",t:"Налаштування",icon:"settings"}]
         onPicked: k => m.view = k
+    }
+    Txt { x: views.x + views.width + 13; y: 107; height: 36; width: Math.max(0, parent.width - x - 34)
+        text: m.st.error ? m.st.error : ("Отримано: " + (m.st.received || 0) + " · " + (m.st.last ? "зв’язок " + m.st.last.slice(11) : "очікування зв’язку"))
+        color: m.st.error ? Theme.badInk : Theme.muted; font.pixelSize: 12; visible: !!m.st.configured
     }
     Card {
         id: journal; x: 34; y: 154; width: parent.width - 68; height: parent.height - y - 24; radius: Theme.r(16); visible: m.view === "journal"
@@ -110,6 +115,16 @@ Item {
                 Field { id: group; objectName:"modGroup"; width: parent.width; height: 37; hint: "ID чату -100… (порожньо — визначити автоматично)"; icon: "link" }
                 Btn { objectName:"modConnect"; text: "Перевірити й підключити"; icon: "check"; kind: "acc"; enabled: !m.busy && (!!token.text.trim() || !!m.st.configured); onClicked: m.ask("connect","Перевірити нового бота та прив'язаний чат? Моніторинг буде вимкнений до запуску.", {token:token.text.trim(), group:group.text.trim()}) }
                 Txt { width: parent.width; text: m.st.configured ? "Чат: " + m.st.chat_title + "  ·  " + m.st.chat_id + "\nПрава обмеження учасників: " + (m.st.can_restrict ? "є" : "немає") : "Налаштування не передають токен у GitHub або журнал."; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.muted; font.pixelSize: 12 }
+            }
+            Panel { title: "Діагностика"; note: m.st.worker ? "Служба активна" : "Служба не запущена"
+                Txt { width: parent.width; text: "Останній успішний запит: " + (m.st.last || "ще немає") + "\nОтримано повідомлень чату: " + (m.st.received || 0) + "\nОстаннє повідомлення: " + (m.st.last_message || "ще немає") + "\nОстання відповідь: " + (m.st.sent || "ще немає"); wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.muted }
+                Txt { width: parent.width; visible: !!m.st.error; text: m.st.error || ""; color: Theme.badInk; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Txt { width: parent.width; visible: !!m.st.diagnosis; text: m.st.diagnosis || ""; color: Theme.link; wrapMode: Text.Wrap; elide: Text.ElideNone }
+                Flow { width: parent.width; spacing: 6
+                    Btn { objectName:"modDiagnose"; text: "Перевірити з'єднання"; icon: "refresh"; enabled: !!m.st.configured && !m.busy; onClicked: m.request("diagnose") }
+                    Btn { objectName:"modTest"; text: "Тест у чат"; icon: "send"; enabled: !!m.st.configured && !m.busy; onClicked: m.ask("test","Надіслати одне тестове повідомлення в чат «" + m.st.chat_title + "»?") }
+                }
+                Txt { width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.muted; font.pixelSize: 12; text: "Напиши /ping або /rules@" + (m.st.username || "назва_бота") + " саме в коментарях. Команди працюють і від імені каналу; звичайні повідомлення адміністратора навмисно не караються." }
             }
             Panel { title: "Фільтри та режим"
                 Txt { width: parent.width; color: Theme.muted; text: "За замовчуванням бот лише записує підозрілі коментарі. Навіть із ввімкненим автовидаленням, образи й підозрілі посилання залишаються на ручний розгляд; автоматично видаляється тільки нещодавній повторюваний спам із зовнішнім посиланням."; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: 13 }

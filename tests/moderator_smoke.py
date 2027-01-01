@@ -34,6 +34,8 @@ def run(folder):
     def fake(t, method, **kw):
         assert t == token
         calls.append((method, kw))
+        if method == "getWebhookInfo":
+            return {"url": ""}
         if method == "getMe":
             return {"is_bot": True, "id": bot, "username": "mod_test_bot"}
         if method == "getChat":
@@ -49,12 +51,15 @@ def run(folder):
         assert kw["chat_id"] == group, kw
         return True
     M.api = fake
+    starts=[]
+    M.start_background=lambda: starts.append(True)
     assert not M.handle({"op":"connect","confirmed":True,"token":primary})["ok"]
     assert not M.handle({"op":"connect","confirmed":True,"token":token,"group":"-1003333333333"})["ok"]
     assert not M.handle({"op":"connect","token":token})["ok"]
     r = M.handle({"op":"connect","confirmed":True,"token":token})
     assert r["configured"] and not r["enabled"] and not r["auto"] and token not in json.dumps(r)
-    assert M.handle({"op":"enable","confirmed":True})["enabled"]
+    assert M.handle({"op":"enable","confirmed":True})["enabled"] and starts
+    assert M.handle({"op":"diagnose"})["diagnosis"].endswith("Webhook відсутній.")
     def event(i, text, uid=member, chat=group, **extra):
         d = {"chat":{"id":chat}, "from":{"id":uid,"first_name":"Tester"}, "message_id":i, "text":text,
              "date":int(time.time())}
@@ -87,6 +92,13 @@ def run(folder):
     assert calls[-1][0] == "sendMessage"
     take(event(13,"/rules"))
     assert sum(x[0]=="sendMessage" for x in calls)==1
+    take(event(14,"/ping@mod_test_bot",sender_chat={"id":channel}, **{"from":{"id":999,"is_bot":True}}))
+    assert calls[-1][0]=="sendMessage" and "працює" in calls[-1][1]["text"]
+    assert M.handle({})["received"] >= 1
+    assert not M.handle({"op":"test"})["ok"]
+    assert M.handle({"op":"test","confirmed":True})["ok"]
+    assert "тест підключення" in calls[-1][1]["text"]
+    assert M.handle({})["sent"]
     # Справжній цикл long polling: лише дозволені update типи, offset переживає перезапуск.
     polls = []
     def polling(t, method, **kw):

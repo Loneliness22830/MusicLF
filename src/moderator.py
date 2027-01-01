@@ -25,7 +25,8 @@ DEFAULT_WORDS = "блять, блядь, сука, нахуй, долбоєб, �
 DEFAULT_DOMAINS = "open.spotify.com, spotify.link, youtube.com, youtu.be, soundcloud.com, music.apple.com, deezer.com, tiktok.com"
 LOCK = threading.RLock()
 WAKE = threading.Event()
-ST = {"state": "Вимкнено", "last": "", "thread": None}
+ST = {"state": "Вимкнено", "last": "", "thread": None, "received": 0,
+      "last_message": "", "error": "", "processing_error": "", "diagnosis": "", "sent": ""}
 MAX_LOG = 300
 URL = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/|discord\.gg/)[^\s<>]+", re.I)
 SPECIAL = {"https://t.me/lonelinessmusictiktok", "https://t.me/ad_wmusicua", RULES.lower()}
@@ -125,6 +126,7 @@ class Filter:
     def __init__(self):
         self.recent = {}
         self.rules_replies = {}
+        self.ping_replies = {}
         self.roles = {}
 
     def classify(self, c, m, now=None, edited=False):
@@ -220,27 +222,41 @@ def _process(c, upd, d, filt=FILTER):
     edited = "edited_message" in upd
     m = upd.get("message") or upd.get("edited_message") or {}
     u = m.get("from") or {}
-    # Пропускаємо сторонні чати, канал, автоматично переслані пости, анонімних адмінів та ботів.
-    if (m.get("chat", {}).get("id") != c.get("chat_id") or not u.get("id") or u.get("is_bot")
-            or m.get("is_automatic_forward") or m.get("sender_chat") or not m.get("message_id")):
+    # Відповідаємо лише у прив'язаному чаті, ніколи на автоматично пересланий пост.
+    if (m.get("chat", {}).get("id") != c.get("chat_id") or
+            m.get("is_automatic_forward") or not m.get("message_id")):
         return
+    ST.update(received=ST["received"] + 1, last_message=_now())
     now = time.time()
     when = m.get("edit_date" if edited else "date", 0)
-    if when < c.get("since", now) or now - when > 48 * 3600:
+    # Telegram і Windows можуть відрізнятися на кілька секунд.
+    if when < c.get("since", now) - 120 or now - when > 48 * 3600:
         return
     text = str(m.get("text") or m.get("caption") or "")
     if not text:
         return
-    uid = u["id"]
-    if re.fullmatch(r"/rules(?:@" + re.escape(c.get("username", "")) + r")?", text.strip(), re.I):
-        if not edited and now - when < 300 and now - filt.rules_replies.get(uid, 0) >= 60:
-            api(c["token"], "sendMessage", chat_id=c["chat_id"],
-                text="Правила Music L.F.: " + RULES,
+    sender = m.get("sender_chat") or {}
+    uid = u.get("id")
+    # Команди діагностики та правил працюють і від імені каналу / анонімного адміністратора.
+    # Це НЕ дозволяє карати такі облікові записи.
+    command = re.fullmatch(r"/(rules|ping)(?:@" + re.escape(c.get("username", "")) + r")?", text.strip(), re.I)
+    if command:
+        name = command.group(1).lower()
+        key = ("chat", sender["id"]) if sender.get("id") else ("user", uid)
+        rates = filt.rules_replies if name == "rules" else filt.ping_replies
+        if (not edited and (sender.get("id") or (uid and not u.get("is_bot")))
+                and abs(now - when) < 300 and now - rates.get(key, 0) >= 10):
+            answer = ("Правила Music L.F.: " + RULES) if name == "rules" else "Модератор Music L.F. працює ✅"
+            api(c["token"], "sendMessage", chat_id=c["chat_id"], text=answer,
                 reply_parameters={"message_id": m["message_id"], "allow_sending_without_reply": False},
                 link_preview_options={"is_disabled": True})
-            if len(filt.rules_replies) > 1000:
-                filt.rules_replies.clear()
-            filt.rules_replies[uid] = now
+            if len(rates) > 1000:
+                rates.clear()
+            rates[key] = now
+            ST["sent"] = _now()
+        return
+    # Адміністраторів, анонімних користувачів, ботів та повідомлення від імені каналу не санкціонуємо.
+    if not uid or u.get("is_bot") or sender:
         return
     reasons, duplicate = filt.classify(c, m, now, edited)
     if not reasons:
@@ -264,7 +280,7 @@ def _process(c, upd, d, filt=FILTER):
          "status": "pending"}
     d["events"].append(e)
     _save_store(d)  # записуємо до автоматичної дії; при помилці лишається на ручний розгляд
-    if c.get("auto") and duplicate and not edited and 0 <= now - when <= 120:
+    if c.get("auto") and duplicate and not edited and 0 <= now - when <= 120 and when >= c.get("since", now):
         try:
             if not filt.is_admin(c, uid, fresh=True):
                 api(c["token"], "deleteMessage", chat_id=c["chat_id"], message_id=m["message_id"])
@@ -329,6 +345,9 @@ def _public(c, d):
             "chat_id": str(c.get("chat_id") or ""), "chat_title": c.get("chat_title", ""),
             "can_restrict": bool(c.get("can_restrict")), "words": c["words"], "domains": c["domains"],
             "state": ST["state"] if c["enabled"] else "Вимкнено", "last": ST["last"],
+            "received": ST["received"], "last_message": ST["last_message"], "error": ST["error"] or ST["processing_error"],
+            "diagnosis": ST["diagnosis"], "sent": ST["sent"],
+            "worker": bool(ST["thread"] and ST["thread"].is_alive()),
             "items": rows, "pending": sum(e["status"] == "pending" for e in rows)}
 
 
@@ -344,7 +363,7 @@ def handle(data):
                 details = _validate(token, data.get("group"))
                 c = dict(c, **details, token=token, enabled=False, auto=False)
                 _save_config(c)
-                ST.update(state="Готовий", last="")
+                ST.update(state="Готовий", last="", received=0, last_message="", error="", processing_error="", diagnosis="", sent="")
             elif op == "enable":
                 if data.get("confirmed") is not True or not c.get("token") or not c.get("chat_id"):
                     raise ValueError("Підключи бота й підтвердь запуск.")
@@ -355,12 +374,34 @@ def handle(data):
                 if not c["enabled"]:
                     c.update(enabled=True, since=int(time.time()))
                 _save_config(c)
-                ST["state"] = "Запускається"
+                ST.update(state="Запускається", error="", processing_error="", diagnosis="")
+                start_background()  # не залежить від того, чи запустився основний планувальник
             elif op == "disable":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь зупинку.")
                 c.update(enabled=False, auto=False)
                 _save_config(c)
+            elif op == "diagnose":
+                if not c.get("token") or not c.get("chat_id"):
+                    raise ValueError("Спершу підключи бота.")
+                details = _validate(c["token"], c["chat_id"])
+                if (details["bot_id"], details["chat_id"]) != _scope(c):
+                    raise ValueError("Бот або чат змінилися. Підключи знову.")
+                hook = api(c["token"], "getWebhookInfo")
+                if hook.get("url"):
+                    ST["diagnosis"] = "У цього бота активний webhook. Telegram не дозволяє одночасно отримувати getUpdates. Вимкни стару інтеграцію в тому сервісі, де її підключав."
+                else:
+                    ST["diagnosis"] = "Токен, чат і право видаляти повідомлення підтверджено. Webhook відсутній."
+                if c["enabled"]:
+                    start_background()
+            elif op == "test":
+                if data.get("confirmed") is not True or not c.get("token") or not c.get("chat_id"):
+                    raise ValueError("Підключи бота й підтвердь надсилання тесту.")
+                api(c["token"], "sendMessage", chat_id=c["chat_id"],
+                    text="🛡 Music L.F. — тест підключення модератора.",
+                    link_preview_options={"is_disabled": True})
+                ST["sent"] = _now()
+                ST["diagnosis"] = "Тестове повідомлення надіслано до прив'язаного чату. Для перевірки прийому напиши /ping."
             elif op == "settings":
                 if data.get("confirmed") is not True:
                     raise ValueError("Підтвердь налаштування.")
@@ -374,15 +415,38 @@ def handle(data):
                 FILTER.recent.clear()
             elif op in ("dismiss", "delete", "warn", "mute", "ban", "unban"):
                 _action(c, d, data)
-            elif op != "state":
+            elif op == "state":
+                if c["enabled"] and c.get("token") and c.get("chat_id"):
+                    start_background()
+            else:
                 raise ValueError("Невідома дія модератора.")
             if op != "state":
                 WAKE.set()
             return _public(c, d)
         except ValueError as e:
             return {"ok": False, "msg": secretbox.mask(str(e))}
-        except Exception:
-            return {"ok": False, "msg": "Дію не виконано. Перевір інтернет, токен та права бота в чаті."}
+        except Exception as e:
+            return {"ok": False, "msg": _error(e)}
+
+
+def _error(e):
+    # Не повертаємо відповіді від сервера дослівно: у них можуть бути приватні дані.
+    from tgbot_lite import TelegramConflictError, TelegramUnauthorizedError, TelegramForbiddenError, TelegramRetryAfter, TelegramBadRequest, TelegramNetworkError
+    if isinstance(e, TelegramConflictError):
+        if "webhook" in str(e).lower():
+            return "Webhook активний: Telegram не дозволяє getUpdates. Вимкни стару інтеграцію."
+        return "Конфлікт Telegram: цей токен уже опитується іншим процесом. Закрий інший екземпляр бота."
+    if isinstance(e, TelegramUnauthorizedError):
+        return "Telegram відхилив токен. Перевір токен у BotFather."
+    if isinstance(e, TelegramForbiddenError):
+        return "Telegram заборонив дію. Перевір, що бот є адміністратором чату коментарів."
+    if isinstance(e, TelegramRetryAfter):
+        return "Telegram тимчасово обмежив частоту запитів. Бот повторить спробу."
+    if isinstance(e, TelegramBadRequest):
+        return "Telegram відхилив запит. Перевір ID, права чату та доступність повідомлення."
+    if isinstance(e, (TelegramNetworkError, OSError)):
+        return "Немає зв'язку з Telegram або локальний файл недоступний."
+    return "Дію не виконано. Перевір підключення, токен і права бота."
 
 
 def _loop():
@@ -401,7 +465,7 @@ def _loop():
             updates = api(c["token"], "getUpdates", http_timeout=20, offset=offset, limit=50, timeout=10,
                           allowed_updates=["message", "edited_message"])
             # Після паузи/переналаштування старий запит не має права виконувати дії.
-            ST.update(state="Працює", last=_now())
+            ST.update(state="Працює", last=_now(), error="")
             for u in updates or []:
                 # Відпускаємо блокування між оновленнями, щоб вікно могло зупинити бота.
                 with LOCK:
@@ -414,18 +478,22 @@ def _loop():
                         continue
                     try:
                         _process(live, u, d)
-                    except Exception:
-                        ST["state"] = "Деякі повідомлення не оброблено"
+                    except Exception as e:
+                        ST.update(state="Деякі повідомлення не оброблено", processing_error=_error(e))
                     d["offsets"][_key(live)] = off
                     _save_store(d)
-        except Exception:
-            ST["state"] = "Немає зв'язку або бот використовується в іншому процесі"
-            WAKE.wait(12)
+        except Exception as e:
+            ST.update(state="Помилка зв’язку", error=_error(e))
+            WAKE.wait(max(12, min(int(getattr(e, "retry_after", 12)), 300)))
             WAKE.clear()
 
 
 def start_background():
+    import moving
     with LOCK:
+        if moving.moved_to():
+            ST.update(state="Програму перенесено", error="Відкрий нову папку програми.")
+            return
         if ST["thread"] and ST["thread"].is_alive():
             return
         ST["thread"] = threading.Thread(target=_loop, name="mlf-moderator", daemon=True)
