@@ -19,3 +19,5 @@ scheduled/
 *.log
 __pycache__/
 native.pid
+
+question_bg.jpg

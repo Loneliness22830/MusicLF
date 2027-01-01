@@ -14,7 +14,7 @@ const groups = [
 
 const titles = {
     home: "Огляд", channel: "Канал і бот", bot: "Чат і доступ", notify: "Сповіщення",
-    plan: "Розклад", publish: "Надсилання", sign: "Підписи", content: "Автодописи",
+    plan: "Розклад", publish: "Надсилання", sign: "Підписи", content: "Питання дня",
     songs: "Пісні", covers: "Обкладинки", video: "Відео", look: "Стиль і тема",
     display: "Масштаб і рух", ui: "Меню", storage: "Сховище", trash: "Кошик",
     backup: "Резервні копії", system: "Запуск", security: "Безпека", check: "Діагностика", update: "Оновлення"

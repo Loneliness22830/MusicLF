@@ -156,7 +156,7 @@ Item {
     Timer { id: poll; interval: 900; onTriggered: w.load() }
     Connections { target: backend
         function onFilesPicked(json) { const p = JSON.parse(json), f = w.file; w.file = ""
-            if (f === "accent") w.run("accent", {color: p[0]}); else if (f === "cover" || f === "logo") w.run(f, {paths: p}, () => { if (f === "cover") w.keep("covers", null) })
+            if (f === "accent") w.run("accent", {color: p[0]}); else if (f === "q_bg_load") w.run("q_bg_load",{paths:p}); else if (f === "cover" || f === "logo") w.run(f, {paths: p}, () => { if (f === "cover") w.keep("covers", null) })
             else if (f === "zip") { w.keep("zip", p); w.run("upd_preview", {paths: p, fresh: false}, r => w.keep("upd", r.ok && !r.same ? r : null)) } else if (f === "json") w.run("import", {paths: p}); else if (f === "backup") w.keep("full", p) } }
 
     Head {

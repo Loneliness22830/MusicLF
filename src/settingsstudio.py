@@ -109,6 +109,7 @@ def _schema():
     import captions
     import future_style
     import questions
+    import questiondesign as QD
     import theme
     import videosound
     import videotools as vt
@@ -297,13 +298,51 @@ def _schema():
          ]},
         {"id": "content", "icon": "💭", "title": "Для каналу", "desc": "Що програма сама публікує, крім пісень.",
          "cards": [
-             card("💭 Питання дня", "Кілька разів на день — питання, над яким хочеться подумати.", custom="qnow", fields=[
-                 f("q_enabled", "sw", "Надсилати питання дня"),
-                 f("q_target", "seg", "Куди", show="q_enabled", options=opts(q_targets)),
-                 f("q_times", "times", "О котрій", show="q_enabled"),
-                 f("q_genres", "multi", "Жанри", show="q_enabled", options=opts(questions.GENRES)),
-                 f("q_image", "sw", "🖼 Картинкою (текстом — лише якщо картинка не вийде)", show="q_enabled"),
+             card("💭 Питання дня · розклад", "Приватне надсилання, основний канал, тестовий канал або обидва. Публікацію в канал потрібно окремо підтвердити.", custom="qarm", fields=[
+                 f("q_enabled", "sw", "Автоматично надсилати за розкладом"),
+                 f("q_target", "seg", "Куди надсилати", options=opts(q_targets)),
+                 f("q_times", "times", "Час надсилання (до 8 на день)", "Після сну ПК старі питання пачкою не надсилаються."),
+                 f("q_silent", "sw", "Надсилати без звукового сповіщення"),
              ]),
+             card("Джерело та генерація питань", "Вибери спосіб добору й жанри. Список можна доповнювати своїми питаннями.", fields=[
+                 f("q_source", "seg", "Джерело", options=opts({"cycle":"Бібліотека без повторів","random":"Випадкове","custom":"Лише власні","mixed":"Бібліотека + власні"})),
+                 f("q_genres", "multi", "Жанри", show="q_source~cycle,random,mixed", options=opts(questions.GENRES)),
+                 f("q_custom", "area", "Власні питання", "Кожне з нового рядка, до 300 запитань.", rows=5, show="q_source~custom,mixed"),
+             ]),
+             card("Формат і розмір", "Фото має вибраний розмір; GIF до 720 пікселів за довшою стороною; стікер — 512×512 із прозорими кутами.", fields=[
+                 f("q_format", "seg", "Формат повідомлення", options=opts(QD.FORMATS)),
+                 f("q_size", "sel", "Співвідношення сторін", show="q_format~photo,gif", options=opts({"square720":"720 × 720","square1080":"1080 × 1080","portrait":"1080 × 1350","story":"1080 × 1920","landscape":"1280 × 720","wide":"1920 × 1080","custom":"Власний розмір"})),
+                 f("q_width","num","Ширина",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
+                 f("q_height","num","Висота",min=320,max=2048,step=16,unit="px",show="q_format~photo,gif&q_size=custom"),
+                 f("q_gif_seconds","num","Тривалість GIF",min=2,max=5,step=1,unit="с",show="q_format=gif"),
+                 f("q_gif_fps","num","Кадрів за секунду",min=4,max=8,step=1,unit="fps",show="q_format=gif"),
+                 f("q_animation","seg","Анімація GIF",show="q_format=gif",options=opts(QD.ANIMATIONS)),
+                 f("q_fallback","sw","Якщо медіа не вдалося створити або Telegram явно відхилив — надіслати текст",show="q_format~photo,gif,sticker"),
+             ]),
+             card("Оформлення картки", "Обери стиль, палітру, власне тло та деталі. Зміни видно в попередньому перегляді.", custom="qbg", fields=[
+                 f("q_style","seg","Стиль",show="q_format~photo,gif,sticker",options=opts(QD.STYLES)),
+                 f("q_palette","seg","Палітра",show="q_format~photo,gif,sticker",options=opts({"preset":"Палітра стилю","theme":"Акцент програми","custom":"Власні кольори"})),
+                 f("q_bg_color","text","Колір тла (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_text_color","text","Колір тексту (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_accent","text","Акцент (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
+                 f("q_use_bg","sw","Власне зображення як тло",show="q_format~photo,gif,sticker"),
+                 f("q_bg_dim","range","Затемнення / тонування тла",min=0,max=90,step=5,unit="%",show="q_format~photo,gif,sticker&q_use_bg"),
+                 f("q_border","sw","Рамка",show="q_format~photo,gif,sticker"),
+                 f("q_decor","range","Інтенсивність декоративних елементів",min=0,max=100,step=5,unit="%",show="q_format~photo,gif,sticker"),
+             ]),
+             card("Текст, заголовок і підпис", "Розмір шрифту підлаштовується під довжину питання; власний текст можна редагувати перед відправленням.", fields=[
+                 f("q_align","seg","Вирівнювання",show="q_format~photo,gif,sticker",options=opts({"left":"Ліворуч","center":"По центру"})),
+                 f("q_weight","seg","Шрифт",show="q_format~photo,gif,sticker",options=opts({"bold":"Жирний","normal":"Звичайний"})),
+                 f("q_font_scale","range","Розмір тексту",min=70,max=140,step=5,unit="%",show="q_format~photo,gif,sticker"),
+                 f("q_margin","range","Відступи",min=6,max=16,step=1,unit="%",show="q_format~photo,gif,sticker"),
+                 f("q_header","sw","Показувати заголовок",show="q_format~photo,gif,sticker"),
+                 f("q_title","text","Заголовок",show="q_format~photo,gif,sticker&q_header"),
+                 f("q_genre","sw","Додати назву жанру",show="q_format~photo,gif,sticker"),
+                 f("q_footer","sw","Показувати підпис на картці",show="q_format~photo,gif,sticker"),
+                 f("q_brand","text","Текст підпису", "Порожньо — підпис каналу.",show="q_format~photo,gif,sticker&q_footer"),
+                 f("q_caption","area","Підпис під фото / GIF", "Необов’язково: {question}, {genre}, {brand}. Стікер не підтримує підпис.",show="q_format~photo,gif",rows=2),
+             ]),
+             card("Попередній перегляд", "Примірка нічого не надсилає й не витрачає чергове питання. Надсилається тільки той варіант, який ти переглянув і підтвердив.",custom="qnow"),
              card("📊 Підсумок тижня", "Топ-5 пісень тижня картинкою, а під нею — пости, перегляди й підписники.", custom="weekly", fields=[
                  f("week_sum_on", "sw", "Надсилати підсумок тижня"),
                  f("week_sum_detail", "sw", "Показувати цифри (перегляди, підписники)", show="week_sum_on"),
@@ -780,19 +819,40 @@ def action(name, data):  # noqa: C901 — одна точка входу для 
 
         ok, msg = send_digest_now()
         return {"ok": ok, "note": "Дайджест надіслано." if ok else None, "msg": None if ok else f"Не вдалося: {msg}"}
-    if name == "q_now":
+    if name in ("q_now", "q_sample", "q_arm", "q_bg_load", "q_bg_clear"):
         import questions
-
-        s = A.load()
-        st_ = A.load_state().get("q_state", {})
-        msg, new_state = questions.send_next(s, st_)
-        A.put_state(q_state=new_state)
-        return {"ok": True, "note": f"Надіслано: {msg}"}
-    if name == "q_sample":
-        import questions
-
-        g, smp = questions.random_question(A.load()["q_genres"])
-        return {"ok": True, "text": questions.format_message(g, smp), "count": questions.count(A.load()["q_genres"])}
+        import secretbox
+        try:
+            if name == "q_sample":
+                return questions.preview(A.load(), data.get("text"), data.get("genre"))
+            if name == "q_now":
+                return questions.send_preview(str(data.get("id") or ""), data.get("confirmed"))
+            if name == "q_arm":
+                return questions.arm_channel(data.get("enabled") is True, data.get("confirmed"))
+            import questiondesign
+            if name == "q_bg_load":
+                import io
+                from PIL import Image, ImageOps
+                from fsutil import atomic_write_bytes
+                raw = base64.b64decode(data.get("data") or "", validate=True)
+                if len(raw)>25*1024**2:
+                    raise ValueError("Тло має бути не більше 25 МБ.")
+                with Image.open(io.BytesIO(raw)) as im:
+                    if im.width*im.height > 32_000_000:
+                        raise ValueError("Зображення завелике: максимум 32 мегапікселі.")
+                    im=ImageOps.exif_transpose(im).convert("RGB")
+                    im.thumbnail((2560,2560),Image.Resampling.LANCZOS)
+                    buf=io.BytesIO();im.save(buf,"JPEG",quality=90)
+                atomic_write_bytes(questiondesign.BG_FILE,buf.getvalue())
+                A.put(q_use_bg=True)
+                return {"ok":True,"note":"Власне тло збережено."}
+            if data.get("confirmed") is not True:
+                raise ValueError("Підтвердь видалення власного тла.")
+            questiondesign.BG_FILE.unlink(missing_ok=True)
+            A.put(q_use_bg=False)
+            return {"ok":True,"note":"Власне тло прибрано."}
+        except Exception as ex:
+            return {"ok":False,"msg":secretbox.mask(ex)[:400]}
     if name == "weekly_try":
         import weekly
 
@@ -1086,7 +1146,12 @@ def _set(key, value):
         value = A.norm_ids(value)
     if key == "menu_order" and isinstance(value, list):
         value = [k for k in value if k in A.PAGES]
-    new = A.put(**{key: value})
+    if key in ("q_bg_color","q_text_color","q_accent") and not A._HEX.fullmatch(str(value)):
+        return {"ok":False,"msg":"Колір має бути у форматі #RRGGBB."}
+    if key=="q_target" and value!=A.load()["q_target"]:
+        new=A.put(q_target=value,q_channel_auto=False)
+    else:
+        new = A.put(**{key: value})
     if key == "mode" and CTX["native"]:  # обрав тему сам — автоматична більше не втручається
         new = A.put(mode_follow=False, auto_mode=False)
     if key in A.LOOK_KEYS:

@@ -252,17 +252,23 @@ Rectangle {
         id: qty
         anchors { right: parent.right; rightMargin: 3 * u; bottom: parent.bottom; bottomMargin: 2.8 * u } width: 21.6 * u; height: Math.min(43 * u, parent.height - 18.8 * u - 21.8 * u - 4.8 * u); opacity: (s ? 1 : .35) * sb.calm; visible: opacity > .01
         readonly property var parts: s ? s.h.parts : []
-        readonly property real most: Math.max(1, ...parts.map(p => p.pct))
+        function percent(v) { const x=Number(v); return Number.isFinite(x) ? Math.max(0,Math.min(100,x)) : 0 }
+        readonly property real most: parts.reduce((a,p)=>Math.max(a,percent(p.pct)),1)
         Glass { anchors.fill: parent }
         Num { x: 2.2 * u; y: 2.2 * u; text: "Коли виходить"; px: 2 * u }
         Icon { anchors { right: parent.right; rightMargin: 2.2 * u } y: 2.3 * u; name: "out"; size: 1.8 * u; color: oh.hovered ? Theme.link : Theme.paper; HoverHandler { id: oh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: App.go("history") } }
         T { x: 2.2 * u; y: 5.5 * u; text: "Пости за часом доби"; color: dim }
         Row {
             id: bars
-            x: 2.2 * u; y: 8.6 * u; height: parent.height - y - leg.height - 5.1 * u; spacing: 1.3 * u
+            objectName: "standbyChartBars"
+            x: 2.2 * u; y: 8.6 * u; height: Math.max(0,parent.height - y - leg.height - 5.1 * u); spacing: 1.3 * u; clip: true
             Repeater { model: qty.parts
-                Item { required property var modelData; required property int index; width: (qty.width - 4.4 * u - 3.9 * u) / 4; height: bars.height
-                    Rectangle { id: br; anchors.bottom: parent.bottom; width: parent.width; radius: Theme.r(.5 * u); color: sb.bars[index]; height: Math.max(.4 * u, (parent.height - 2.6 * u) * modelData.pct / qty.most); Behavior on height { NumberAnimation { duration: Theme.motion ? 700 : 0; easing.type: Easing.OutCubic } } }
+                Item { id: barCell; required property var modelData; required property int index; width: (qty.width - 4.4 * u - 3.9 * u) / 4; height: bars.height
+                    // Animate a bounded fraction, not pixels. During loading or resizing a stale denominator cannot escape the card.
+                    readonly property real maxHeight: Math.max(0,height - 2.6*u)
+                    property real ratio: Math.min(1,qty.percent(modelData.pct)/Math.max(1,qty.most))
+                    Behavior on ratio { NumberAnimation { duration: Theme.motion ? 480 : 0; easing.type: Easing.OutCubic } }
+                    Rectangle { id: br; objectName: "standbyChartBar_" + barCell.index; anchors.bottom: parent.bottom; width: parent.width; radius: Theme.r(.5 * u); color: sb.bars[index]; height: Math.min(barCell.maxHeight,Math.max(Math.min(.4*u,barCell.maxHeight),barCell.maxHeight*Math.max(0,Math.min(1,barCell.ratio)))) }
                     T { anchors { bottom: br.top; bottomMargin: .7 * u; horizontalCenter: parent.horizontalCenter } text: String(modelData.pct).replace(".", ",") + "%"; font.pixelSize: 1.28 * u; font.weight: 600; elide: Text.ElideNone }
                     HoverHandler { id: hh } Tip { text: modelData.name + ": " + modelData.n + " постів за 90 днів"; shown: hh.hovered } } }
         }

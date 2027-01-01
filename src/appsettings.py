@@ -185,7 +185,21 @@ DEFAULTS = {
     "drop_auto_time": True,
     "standby_viz": True,
     "cover_style": "none",  # оформлення обкладинок: none / frame / label / season
-    "q_image": True,  # питання дня — картинкою (текстом — лише якщо картинка не вийшла)
+    "q_image": True,  # legacy, replaced by q_format
+    "q_format": "photo",
+    "q_channel_auto": False,  # public scheduling requires a separate affirmative action
+    "q_source": "cycle",
+    "q_custom": "",
+    "q_size": "square1080",
+    "q_width": 1080, "q_height": 1080,
+    "q_style": "classic", "q_palette": "theme",
+    "q_bg_color": "#10111c", "q_text_color": "#faf9ff", "q_accent": "#7c5cff",
+    "q_use_bg": False, "q_bg_dim": 55,
+    "q_font_scale": 100, "q_margin": 9, "q_weight": "bold", "q_align": "left",
+    "q_title": "ПИТАННЯ ДНЯ", "q_header": True, "q_genre": False,
+    "q_footer": True, "q_brand": "", "q_border": True, "q_decor": 75,
+    "q_gif_seconds": 3, "q_gif_fps": 6, "q_animation": "pulse",
+    "q_caption": "", "q_fallback": True, "q_silent": False,
     "week_sum_on": False,  # підсумок тижня картинкою
     "week_sum_detail": True,  # у підсумку — перегляди й підписники
     "week_sum_target": "main",
@@ -267,9 +281,12 @@ DEFAULTS = {
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _URL = re.compile(r"^(?:https?://|tg://)\S+$")
 _TIME = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
-_COLORS = {"accent", "neon_c1", "neon_c2"}
+_COLORS = {"accent", "neon_c1", "neon_c2", "q_bg_color", "q_text_color", "q_accent"}
 _TIMES = {"quiet_from", "quiet_to", "digest_time", "dark_from", "dark_to", "week_sum_time"}
 _INT_LIMITS = {
+    "q_width": (320,2048), "q_height": (320,2048), "q_bg_dim": (0,90),
+    "q_font_scale": (70,140), "q_margin": (6,16), "q_decor": (0,100),
+    "q_gif_seconds": (2,5), "q_gif_fps": (4,8),
     "radius": (0, 28),
     "bg_strength": (0, 100),
     "bg_dim": (0, 90),
@@ -507,8 +524,19 @@ def sanitize(raw):
             if isinstance(v, list):
                 s[key] = [t.strip()[:1000] for t in v if isinstance(t, str) and t.strip()][:20]
         elif key == "q_target":
-            if v in ("chat", "main", "test"):
+            if v in ("chat", "main", "test", "both"):
                 s[key] = v
+        elif key in ("q_format","q_source","q_size","q_style","q_palette","q_weight","q_align","q_animation"):
+            allowed = {"q_format": ("text","photo","gif","sticker"), "q_source": ("cycle","random","custom","mixed"),
+                       "q_size": ("square720","square1080","portrait","story","landscape","wide","custom"),
+                       "q_style": ("classic","neon","minimal","vinyl","paper","random"),
+                       "q_palette": ("preset","theme","custom"), "q_weight": ("bold","normal"),
+                       "q_align": ("left","center"), "q_animation": ("pulse","orbit","glow")}
+            if v in allowed[key]:
+                s[key] = v
+        elif key in ("q_title","q_brand","q_caption","q_custom"):
+            if isinstance(v,str):
+                s[key] = v[:{"q_title":70,"q_brand":100,"q_caption":1000,"q_custom":20000}[key]]
         elif key == "q_times":
             if isinstance(v, list):
                 s[key] = sorted({norm_time(t) for t in v if norm_time(t)})[:8]
@@ -528,6 +556,9 @@ def sanitize(raw):
         elif isinstance(default, str):
             if isinstance(v, str):
                 s[key] = v
+    if "q_format" not in raw:
+        s["q_format"] = "photo" if s["q_image"] else "text"
+    s["q_image"] = s["q_format"] != "text"
     ver = raw.get("ui_version")
     if not isinstance(ver, int) or isinstance(ver, bool) or ver < UI_VERSION:
         for k in LOOK_KEYS:  # старий дизайн -> новий

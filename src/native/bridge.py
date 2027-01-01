@@ -302,7 +302,7 @@ def _service(name):
             paths = data.pop("paths", None)
             if paths:  # картинка, архів оновлення чи копія — обраний файл
                 p = Path(paths[0])
-                if not p.is_file() or p.stat().st_size > 120 * 1024 ** 2:
+                if not p.is_file() or p.stat().st_size > (25 if data.get("a")=="q_bg_load" else 120) * 1024 ** 2:
                     return {"ok": False, "msg": "Файл не відкрився або завеликий."}
                 data["data"] = base64.b64encode(p.read_bytes()).decode()
             r = settingsstudio.handle(data)

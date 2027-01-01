@@ -1769,23 +1769,19 @@ def cmd_plan(ctx):
 async def cmd_question(ctx):
     import questions
 
-    s = A.load()
-    genre, text = questions.random_question(s["q_genres"])
-    msg = questions.format_message(genre, text)
-    rows = [[("🎲 Ще одне", "c:question"), ("🏠 Меню", "c:menu")]]
-    if not s.get("q_image") or ctx.bot is None:
-        return msg, rows
-    png = await asyncio.to_thread(questions.card_png, genre, text, s)
-    if not png:
-        why = html.escape(questions.CARD_ERROR.get("text") or "невідома причина")
-        return f"{html.escape(msg)}\n\n⚠ <i>Картинку не вдалося намалювати: {why}</i>", rows
+    s=A.load()
+    rows=[[("🎲 Ще одне","c:question"),("🏠 Меню","c:menu")]]
     try:
-        from aiogram.types import BufferedInputFile
-
-        await ctx.bot.send_photo(ctx.uid, BufferedInputFile(png, filename="question.png"))
-    except Exception as e:
-        return f"{html.escape(msg)}\n\n⚠ <i>Картинку не надіслано: {html.escape(str(e)[:200])}</i>", rows
-    return "🎲 Ще одне?", rows
+        genre,text,_=questions.pick_question(s,A.load_state().get("q_state",{}),preview=True)
+        render=await asyncio.to_thread(questions._render_for_send,genre,text,s)
+        if render["kind"]=="text" or ctx.bot is None:
+            return html.escape(text),rows
+        # Explicit private destination; a public schedule can never redirect this command.
+        await questions.send_one(ctx.bot,ctx.uid,text,render,silent=s.get("q_silent",False),fallback=s.get("q_fallback",True))
+        return "🎲 Ще одне?",rows
+    except Exception as ex:
+        import secretbox
+        return "⚠ Не вдалося підготувати або надіслати питання: "+html.escape(secretbox.mask(ex)[:250]),rows
 
 
 # ---------- Додаткові сторінки панелі в Telegram ----------

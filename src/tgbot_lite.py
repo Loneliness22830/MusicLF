@@ -367,6 +367,12 @@ class Bot:
     def send_photo(self, chat_id, photo, **kw):
         return self.call("sendPhoto", chat_id=chat_id, photo=photo, **kw)
 
+    def send_animation(self, chat_id, animation, **kw):
+        return self.call("sendAnimation", chat_id=chat_id, animation=animation, **kw)
+
+    def send_sticker(self, chat_id, sticker, **kw):
+        return self.call("sendSticker", chat_id=chat_id, sticker=sticker, **kw)
+
     def send_video(self, chat_id, video, **kw):
         return self.call("sendVideo", chat_id=chat_id, video=video, **kw)
 

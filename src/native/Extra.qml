@@ -10,7 +10,7 @@ Item {
     readonly property var got: host ? host.got : ({})
     readonly property bool none: !v || !live || (kind === "ab" && !live.ab) || (kind === "spotify" && !v.spotify_enabled) || (kind === "cloud" && !v.cloud_on)
     readonly property bool idle: !!host && !host.doing && !host.job
-    readonly property var map: ({health: cHealth, bot: cBot, testch: cTest, tgacc: cAcc, sigpreview: cSig, capvars: cVars, ab: cAb, profiles: cProf, spotify: cSpot, cover: cCover, covergal: cGal, songtools: cSongs, ffmpeg: cFf, logo: cLogo, notifytest: cNt, digest: cDig, chat: cChat, pair: cPair, qnow: cQ, weekly: cWeek, palette: cPal, looks: cLooks, trash: cTrash, account: cAccount, disk: cDisk, cloud: cCloud, autostart: cAuto, pin: cPin, selfcheck: cCheck, update: cUpd, backup: cBack, move: cMove})
+    readonly property var map: ({health: cHealth, bot: cBot, testch: cTest, tgacc: cAcc, sigpreview: cSig, capvars: cVars, ab: cAb, profiles: cProf, spotify: cSpot, cover: cCover, covergal: cGal, songtools: cSongs, ffmpeg: cFf, logo: cLogo, notifytest: cNt, digest: cDig, chat: cChat, pair: cPair, qnow: cQ, qarm: cQarm, qbg: cQbg, weekly: cWeek, palette: cPal, looks: cLooks, trash: cTrash, account: cAccount, disk: cDisk, cloud: cCloud, autostart: cAuto, pin: cPin, selfcheck: cCheck, update: cUpd, backup: cBack, move: cMove})
     function act(a, d, done) { host.run(a, d, done) }
     width: parent ? parent.width : 0; height: !none && ld.item && ld.item.implicitHeight > 0 ? ld.item.implicitHeight + 16 : 0
     Loader { id: ld; y: 8; width: parent.width; active: !!e.host && !!e.live && !!e.v; sourceComponent: e.map[e.kind] || null }
@@ -157,12 +157,45 @@ Item {
         Row { spacing: 8; Txt { height: 32; text: "Відправ своєму боту:"; font.pixelSize: 13 } Rectangle { width: pc.implicitWidth + 24; height: 32; radius: Theme.r(8); color: Theme.field; Txt { id: pc; anchors.centerIn: parent; text: "/start " + e.live.chat.code; font.weight: 600; elide: Text.ElideNone } } Btn { icon: "copy"; tip: "Скопіювати"; onClicked: { backend.copy("/start " + e.live.chat.code); App.toast("Скопійовано", "") } } Btn { text: "Новий код"; kind: "ghost"; enabled: e.idle; onClicked: e.act("pair_new") } }
         Note { text: "Мають доступ: " + (e.live.chat.ids.join(", ") || "нікого") } } }
 
-    Component { id: cQ; Column { spacing: 10
-        Rectangle { visible: !!e.got.q; width: parent.width; height: qt.height + 24; radius: Theme.r(11); color: Theme.field; Txt { id: qt; x: 14; y: 12; width: parent.width - 28; text: e.got.q ? e.got.q.text : ""; wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.2 } }
-        Note { text: e.got.q ? "Питань у вибраних жанрах: " + e.got.q.count : "" }
-        Flow { width: parent.width; spacing: 8; Btn { icon: "eye"; text: e.got.q ? "Інший приклад" : "Приклад"; enabled: e.idle; onClicked: e.act("q_sample", {fresh: false}, (r, h) => { if (r.ok) h.keep("q", r) }) }
-            Btn { id: qb; property bool sure: false; icon: "send"; visible: !sure; text: e.host.doing === "q_now" ? "Надсилаю…" : "Надіслати зараз"; enabled: e.idle && e.live.bot.ok; onClicked: sure = true }
-            Txt { visible: qb.sure; height: 32; text: "Надіслати питання " + (e.v.q_target === "test" ? "в тестовий канал?" : "в канал?"); font.pixelSize: 13; font.weight: 500 } Btn { visible: qb.sure; kind: "acc"; text: "Так, надіслати"; onClicked: { qb.sure = false; e.act("q_now") } } Btn { visible: qb.sure; text: "Ні"; onClicked: qb.sure = false } } } }
+    Component { id: cQarm; Column { spacing:9
+        Note { text: e.v.q_target === "chat" ? "Питання надсилатимуться лише у твій чат." : e.v.q_channel_auto ? "Автоматичні публікації в обраний канал дозволені." : "Канал вибрано, але автоматична публікація у нього ще вимкнена. Спочатку перевір оформлення." }
+        Ask { visible: e.v.q_target !== "chat"; text: e.v.q_channel_auto ? "Вимкнути автопублікацію в канал" : "Дозволити автопублікацію в канал"; icon: "clock"; ask: e.v.q_channel_auto ? "Вимкнути?" : "Публікувати в обраний канал за розкладом?"; yes:"Так"; onAgreed: e.act("q_arm",{enabled:!e.v.q_channel_auto,confirmed:true}) }
+    }}
+    Component { id: cQbg; Column { spacing:8; visible: e.v.q_format !== "text"
+        Flow { width: parent.width; spacing:8
+            Btn { text:"Завантажити власне тло";icon:"image";enabled:e.idle;onClicked:e.host.pick("q_bg_load","image") }
+            Ask { text:"Прибрати власне тло";icon:"trash";ask:"Видалити тло питання?";onAgreed:e.act("q_bg_clear",{confirmed:true}) }
+        }
+    }}
+    Component { id: cQ; Column { id: questionEditor; spacing:10
+        readonly property var result: e.got.q || null
+        property bool sure: false
+        onResultChanged: { draft.text = result ? result.text : ""; sure=false }
+        Note { text: result ? "Місце: "+result.target+(result.width ? " · "+result.width+"×"+result.height+" · "+result.style : " · текст") : "Створи попередній перегляд за поточними налаштуваннями." }
+        Rectangle {
+            width: parent.width; height: visible ? Math.min(410, Math.max(120, (width-24)*(result.height || 1)/Math.max(1,result.width || 1))+20) : 0
+            visible: !!result && !!result.picture
+            radius: Theme.r(12); color: Theme.field; clip:true
+            Image { objectName:"qPreviewImage"; readonly property bool ready: status === Image.Ready; anchors.fill:parent; anchors.margins:10; fillMode:Image.PreserveAspectFit; visible:!result || result.format!=="gif"; source:visible&&result ? result.picture : ""; asynchronous:true }
+            AnimatedImage { objectName:"qPreviewGif"; readonly property bool ready: status === Image.Ready; anchors.fill:parent; anchors.margins:10; fillMode:Image.PreserveAspectFit; visible:!!result&&result.format==="gif"; source:visible ? result.picture : ""; playing:visible&&backend.shown; cache:false }
+        }
+        Area { id:draft; objectName:"qDraftText"; visible:!!result; least:84; most:150; hint:"Редагуй питання"; onEdited: questionEditor.sure=false }
+        Note { text: result && result.caption ? "Підпис: "+result.caption : "" }
+        Note { text: result && result.target_error ? "Потрібно налаштувати адресу: "+result.target_error : "" }
+        Note { text: result && draft.text.trim()!==result.text ? "Текст змінено. Натисни «Перемалювати», щоб відправити саме цей варіант." : "" }
+        Flow { width: parent.width; spacing:8
+            Btn { objectName:"qPreview"; icon:"eye"; text: result ? "Інше питання" : "Згенерувати приклад"; enabled:e.idle&&!e.host.pendingWrites; onClicked:e.act("q_sample",{fresh:false},(r,h)=>{if(r.ok)h.keep("q",r)}) }
+            Btn { objectName:"qRerender"; icon:"refresh"; text:"Перемалювати"; enabled:!!result&&!!draft.text.trim()&&e.idle&&!e.host.pendingWrites; onClicked:e.act("q_sample",{fresh:false,text:draft.text.trim(),genre:result.genre},(r,h)=>{if(r.ok)h.keep("q",r)}) }
+            Btn { objectName:"qSend"; icon:"send"; text:"Надіслати цей варіант"; kind:"acc"; visible:!questionEditor.sure; enabled:!!result&&result.send_allowed&&e.idle&&!e.host.pendingWrites&&draft.text.trim()===result.text; onClicked:questionEditor.sure=true }
+        }
+        Column { visible:questionEditor.sure; width:parent.width; spacing:6
+            Note { text: result ? "Надіслати саме цей варіант — "+result.target+"?" : "" }
+            Row { spacing:8
+                Btn { objectName:"qConfirmSend"; text:"Так, надіслати"; kind:"acc"; enabled:!!result&&e.idle&&draft.text.trim()===result.text; onClicked:{ const id=result.id; questionEditor.sure=false;e.act("q_now",{id:id,confirmed:true},(r,h)=>{if(r.ok)h.keep("q",null)}) } }
+                Btn { text:"Скасувати"; onClicked:questionEditor.sure=false }
+            }
+        }
+    } }
 
     Component { id: cLooks; Flow { id: lk; width: parent ? parent.width : 0; spacing: 12
         readonly property int per: Math.max(2, Math.floor((width + 12) / 212))

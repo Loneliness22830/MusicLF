@@ -1104,157 +1104,367 @@ def format_message(genre, text):
 # =====================================================================
 #  Надсилання (планувальник викликає check() раз на 30 с)
 # =====================================================================
-TARGETS = {"chat": "💬 Мені в чат з ботом", "main": "📢 В основний канал", "test": "🧪 У тестовий канал"}
-LATE = 2  # годин: якщо ПК був вимкнений і час минув давніше — це питання пропускаємо
+TARGETS = {"chat": "💬 Мені в чат з ботом", "main": "📢 В основний канал",
+           "test": "🧪 У тестовий канал", "both": "💬 + 📢 Мені та в основний канал"}
+LATE = 2
+import hashlib
+import json
+import secrets
+import threading
+import time
+import base64
+
+SEND_LOCK = threading.RLock()
+PREVIEW_LOCK = threading.RLock()
+PREVIEWS = {}
+CARD_ERROR = {"text": "", "via": "", "pillow": ""}
 
 
 def recipients(settings, target):
-    """Куди надсилати: список chat_id. ValueError з поясненням, якщо нікуди."""
+    """Explicit destination only. Both is opt-in."""
     import botconfig
+    chats = []
+    if target in ("chat", "both"):
+        import chatbot
+        chats.extend(sorted(chatbot.admin_ids(settings)))
+        if not chats:
+            raise ValueError("Прив'яжи свій акаунт у «Чат з ботом», або вибери лише канал.")
+    if target in ("main", "test", "both"):
+        chats.append(botconfig.target_channel("test" if target == "test" else "main"))
+    if not chats:
+        raise ValueError("Не обрано місце публікації.")
+    return list(dict.fromkeys(chats))
 
-    if target in ("main", "test"):
-        return [botconfig.target_channel(target)]
-    import chatbot
 
-    ids = sorted(chatbot.admin_ids(settings))
-    if not ids:
-        raise ValueError("нікому надсилати: прив'яжи свій акаунт (Налаштування → Чат з ботом → /start КОД)")
-    return ids
-
-
-CARD_ERROR = {"text": "", "via": "", "pillow": ""}  # чому картинку не вдалося намалювати (показується в налаштуваннях)
-
-
-def card_png(genre, text, settings):
-    """Картинка питання дня (або None, якщо намалювати не вдалося — причина в CARD_ERROR)."""
-    import imagecards
-
-    accent = settings.get("accent", "#7c5cff")
-    brand = settings.get("sig_text") or "Music L.F."
-    CARD_ERROR.update(text="", via="pillow")
+def target_description(settings, target=None):
+    import botconfig
+    target = target or settings.get("q_target", "chat")
     try:
-        return imagecards.question_card(text, genre, accent, brand)
-    except Exception as e:  # Pillow недоступний чи без потрібних модулів — малюємо через ffmpeg
-        first = f"{type(e).__name__}: {e}"
+        chats = recipients(settings, target)
+        channel = botconfig.target_channel("test" if target == "test" else "main") if target != "chat" else ""
+        label = TARGETS[target] + ((" · " + str(channel)) if channel else "")
+        return chats, label, ""
+    except (ValueError, KeyError) as e:
+        return [], TARGETS.get(target, "Невідома ціль"), str(e)
+
+
+def scheduled_target(settings):
+    target=settings.get("q_target","chat")
+    if target=="chat":
+        return "chat"
+    if settings.get("q_channel_auto",False):
+        return target
+    return "chat" if target=="both" else None
+
+
+def _custom(settings):
+    rows=list(dict.fromkeys(q.strip() for q in str(settings.get("q_custom","")).splitlines() if q.strip()))
+    if len(rows)>300 or any(len(q)>500 for q in rows):
+        raise ValueError("Власний список: до 300 питань, кожне до 500 символів.")
+    return rows
+
+
+def choices(settings):
+    source=settings.get("q_source","cycle")
+    library=[QUESTIONS[i] for i in pool(settings.get("q_genres"))]
+    own=[("custom",q) for q in _custom(settings)] if source in ("custom","mixed") else []
+    if source=="custom":
+        if not own:
+            raise ValueError("Додай власні питання в налаштуваннях (кожне з нового рядка).")
+        return own
+    if source=="mixed":
+        return list(dict.fromkeys(library+own))
+    return library
+
+
+def _id(g,q):
+    return hashlib.sha256((g+"\0"+q).encode()).hexdigest()[:24]
+
+
+def pick_question(settings,state=None,preview=False):
+    source=settings.get("q_source","cycle")
+    st=state if isinstance(state,dict) else {}
+    rows=choices(settings)
+    if not rows:
+        raise ValueError("Не вибрано жодного питання.")
+    if source=="random":
+        g,q=random.choice(rows)
+        return g,q,st
+    if source=="cycle":
+        if not preview:
+            return next_question(st,settings["q_genres"])
+        used=set(st.get("used",[])) if st.get("n")==len(QUESTIONS) else set()
+        free=[i for i in pool(settings.get("q_genres")) if i not in used] or pool(settings.get("q_genres"))
+        g,q=QUESTIONS[random.choice(free)]
+        return g,q,st
+    # Separate stable rotation for custom/mixed questions.
+    used=set(st.get("used_ids",[])) if st.get("source")==source else set()
+    free=[(g,q) for g,q in rows if _id(g,q) not in used]
+    if not free:
+        used=set();free=rows
+    g,q=random.choice(free)
+    if preview:
+        return g,q,st
+    used.add(_id(g,q))
+    return g,q,{"source":source,"used_ids":sorted(used)}
+
+
+def _mark_preview(settings, state, genre, text):
+    """Consume only if a real question from the pool was actually delivered."""
+    source=settings.get("q_source","cycle")
+    if source=="random" or (genre,text) not in choices(settings):
+        return state
+    if source=="cycle":
+        used=set(state.get("used",[])) if state.get("n")==len(QUESTIONS) else set()
+        idx=QUESTIONS.index((genre,text))
+        if all(i in used for i in pool(settings.get("q_genres"))):
+            used=set()
+        used.add(idx)
+        return {"seed":state.get("seed") or random.randrange(1,10**9),"used":sorted(used),"n":len(QUESTIONS)}
+    used=set(state.get("used_ids",[])) if state.get("source")==source else set()
+    if all(_id(g,q) in used for g,q in choices(settings)):
+        used=set()
+    used.add(_id(genre,text))
+    return {"source":source,"used_ids":sorted(used)}
+
+
+def card_png(genre,text,settings):
+    """Compatibility for existing use; actual send uses the selected format."""
+    import questiondesign
     try:
-        png = imagecards.question_card_ffmpeg(text, genre, accent, brand)
-        if png:
-            CARD_ERROR.update(via="ffmpeg", pillow=first)
-            return png
-        second = "ffmpeg не встановлено"
+        return questiondesign.render(genre,text,settings,"photo")["data"]
     except Exception as e:
-        second = str(e)
-    CARD_ERROR["text"] = f"Pillow — {first}; запасний спосіб (ffmpeg) — {second}"
+        CARD_ERROR["text"]=str(e)
+        return None
+
+
+def _fingerprint(s):
+    import botconfig
+    # No raw token in the preview record.
+    values={k:v for k,v in s.items() if (k.startswith("q_") and k not in ("q_view","q_enabled","q_times","q_channel_auto")) or k in ("accent","sig_text")}
+    values["bg_mtime"]=0
+    if s.get("q_use_bg"):
+        from questiondesign import BG_FILE
+        if BG_FILE.exists():
+            values["bg_mtime"]=BG_FILE.stat().st_mtime_ns
+    values["bot_hash"]=hashlib.sha256(botconfig.token().encode()).hexdigest()
+    return hashlib.sha256(json.dumps(values,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+
+
+def preview(settings,text=None,genre=None):
+    """Render without send or rotation change. One-use preview id binds exact media and settings."""
+    import appsettings as A
+    import questiondesign
+    import secretbox
     try:
-        from applog import get_logger
+        if text is None:
+            genre,text,_=pick_question(settings,A.load_state().get("q_state",{}),preview=True)
+        else:
+            text=str(text).strip()
+            genre=genre if genre in questiondesign.GENRES else "custom"
+        render=questiondesign.render(genre,text,settings)
+        chats,label,error=target_description(settings)
+        stamp=_fingerprint(settings)
+        token=secrets.token_urlsafe(20)
+        with PREVIEW_LOCK:
+            for key in list(PREVIEWS):
+                if time.monotonic()-PREVIEWS[key]["at"]>900:
+                    PREVIEWS.pop(key,None)
+            while len(PREVIEWS)>=3:
+                PREVIEWS.pop(next(iter(PREVIEWS)))
+            PREVIEWS[token]={"at":time.monotonic(),"stamp":stamp,"chats":chats,"label":label,
+                             "text":text,"genre":genre,"render":render,"settings":settings.copy()}
+        pic=render.get("preview")
+        uri=("data:image/"+("gif" if render["kind"]=="gif" else "png")+";base64,"+base64.b64encode(pic).decode()) if pic else ""
+        return {"ok":True,"id":token,"text":text,"genre":genre,"count":len(choices(settings)),
+                "format":render["kind"],"style":questiondesign.STYLES.get(render["style"],"Текст"),
+                "width":render["width"],"height":render["height"],"picture":uri,"caption":render.get("caption",""),
+                "target":label,"send_allowed":bool(chats),"target_error":error}
+    except Exception as e:
+        return {"ok":False,"msg":secretbox.mask(str(e))[:400]}
 
-        get_logger().warning("Картинка питання дня: %s", CARD_ERROR["text"])
-    except Exception:
-        pass
-    return None
+
+async def send_one(bot, chat, text, render, silent=False, fallback=False):
+    """Do not retry an ambiguous media send as text; Telegram may already have published it."""
+    from aiogram.types import BufferedInputFile
+    from aiogram.exceptions import TelegramBadRequest
+    fmt=render["kind"]
+    if fmt=="text" or not render.get("data"):
+        await bot.send_message(chat,text,parse_mode=None,disable_notification=silent)
+        return "text"
+    file=BufferedInputFile(render["data"],filename=render["filename"])
+    try:
+        kw={"disable_notification":silent}
+        if fmt=="sticker":
+            await bot.send_sticker(chat,file,**kw)
+        elif fmt=="gif":
+            await bot.send_animation(chat,file,caption=render.get("caption") or None,parse_mode=None,**kw)
+        else:
+            if render.get("caption"):
+                kw.update(caption=render["caption"],parse_mode=None)
+            await bot.send_photo(chat,file,**kw)
+        return fmt
+    except TelegramBadRequest:
+        if not fallback:
+            raise
+        # Telegram explicitly rejected the media. A single text fallback is safe.
+        await bot.send_message(chat,text,parse_mode=None,disable_notification=silent)
+        return "fallback"
 
 
-def send(text, settings, target=None, silent=False, image=None):
-    """Надсилає картинку без підпису, а текст — лише якщо картинки немає чи її не прийняли.
-    -> скільком доставлено. Помилки піднімаються."""
+def _deliver(settings,chats,text,render):
     import asyncio
-
     import sender
-
-    chats = recipients(settings, target or settings["q_target"])
+    import appsettings as A
+    import secretbox
 
     async def go():
-        bot = sender._make_bot()
-        ok = 0
+        b=sender._make_bot()
+        done,errors=[],[]
         try:
             for chat in chats:
-                sent = False
-                if image:
-                    from aiogram.types import BufferedInputFile
-
-                    try:
-                        # лише картинка: питання вже написане на ній, підпис не дублюємо
-                        await sender._retry(lambda: bot.send_photo(chat, BufferedInputFile(image, filename="question.png"),
-                                                                   disable_notification=silent),
-                                            "питання дня")
-                        sent = True
-                    except Exception as e:  # картинку не прийняли — питання все одно йде текстом
-                        CARD_ERROR["text"] = f"Telegram не прийняв картинку: {e}"
-                        try:
-                            from applog import get_logger
-
-                            get_logger().warning("Питання дня: %s — надсилаю текстом", CARD_ERROR["text"])
-                        except Exception:
-                            pass
-                if not sent:
-                    await sender._retry(lambda: bot.send_message(chat, text, disable_notification=silent), "питання дня")
-                ok += 1
+                silent=settings.get("q_silent",False) or (isinstance(chat,int) and chat>0 and A.in_quiet_hours(settings))
+                try:
+                    fmt=await send_one(b,chat,text,render,silent=silent,fallback=settings.get("q_fallback",True))
+                    done.append(fmt)
+                except Exception as e:
+                    errors.append(secretbox.mask(str(e))[:180])
         finally:
-            await bot.session.close()
-        return ok
-
+            await b.session.close()
+        return done,errors
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(go())
-    import threading
+    box={}
+    def work():
+        try:
+            box["result"]=asyncio.run(go())
+        except Exception as e:
+            box["error"]=e
+    t=threading.Thread(target=work);t.start();t.join()
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
 
-    box = {}
-    t = threading.Thread(target=lambda: box.setdefault("r", asyncio.run(go())))
-    t.start()
-    t.join()
-    return box.get("r", 0)
+
+def _render_for_send(genre,text,settings):
+    import questiondesign
+    try:
+        return questiondesign.render(genre,text,settings)
+    except Exception as e:
+        CARD_ERROR["text"]=str(e)
+        if not settings.get("q_fallback",True):
+            raise
+        return {"kind":"text","data":None,"caption":""}
 
 
-def send_next(settings, state=None):
-    """Наступне питання з кола (без повторів) -> (текст, новий стан кола). Стан записує той, хто викликав."""
+def send_next(settings,state=None,target=None):
+    """Shared generator for scheduled and confirmed manual delivery."""
     import appsettings as A
-
-    st = state if state is not None else A.load_state().get("q_state", {})
-    genre, text, new_state = next_question(st if isinstance(st, dict) else {}, settings["q_genres"])
-    msg = format_message(genre, text)
-    silent = settings["q_target"] == "chat" and A.in_quiet_hours(settings)
-    image = card_png(genre, text, settings) if settings.get("q_image") else None
-    send(msg, settings, silent=silent, image=image)
-    return msg, new_state
-
-
-def due_slots(settings, state, now):
-    """-> (час, який настав і ще не надсилався сьогодні, або None; список таких часів)."""
-    today = now.date().isoformat()
-    sent = state.get("q_sent", []) if state.get("q_day") == today else []
-    due = [t for t in sorted(settings["q_times"]) if t not in sent and t <= now.strftime("%H:%M")]
-    return (due[-1] if due else None), due, sent
+    st=state if isinstance(state,dict) else A.load_state().get("q_state",{})
+    genre,text,new_state=pick_question(settings,st)
+    CARD_ERROR["text"]=""
+    render=_render_for_send(genre,text,settings)
+    chats=recipients(settings,target or settings["q_target"])
+    done,errors=_deliver(settings,chats,text,render)
+    if not done:
+        raise RuntimeError("Не надіслано: "+("; ".join(errors) or "невідома причина"))
+    info=([CARD_ERROR["text"]] if CARD_ERROR["text"] else [])+errors
+    if "fallback" in done:info.append("Telegram отримав текст замість медіа")
+    CARD_ERROR["text"]="; ".join(info)
+    return text,new_state
 
 
-def check(settings, now=None):
-    """Якщо настав час питання — надсилає. -> текст надісланого або None."""
-    from datetime import datetime, timedelta
+def send_preview(token, confirmed):
+    import appsettings as A
+    if confirmed is not True:
+        raise ValueError("Підтвердь надсилання саме цього питання.")
+    with SEND_LOCK:
+        with PREVIEW_LOCK:
+            p=PREVIEWS.get(token)
+            if not p or time.monotonic()-p["at"]>900:
+                raise ValueError("Попередній перегляд застарів. Згенеруй знову.")
+            current=A.load()
+            if _fingerprint(current)!=p["stamp"]:
+                raise ValueError("Налаштування змінилися. Онови попередній перегляд.")
+            if not p["chats"] or recipients(current,current["q_target"])!=p["chats"]:
+                raise ValueError("Місце надсилання змінилося. Онови попередній перегляд.")
+            PREVIEWS.pop(token,None)  # consume before network operation; never double-send on click/retry
+        done,errors=_deliver(p["settings"],p["chats"],p["text"],p["render"])
+        if done:
+            st=A.load_state().get("q_state",{})
+            A.put_state(q_state=_mark_preview(current,st if isinstance(st,dict) else {},p["genre"],p["text"]))
+        if not done:
+            raise RuntimeError("Не надіслано: "+("; ".join(errors) or "невідома причина"))
+        formats=", ".join(done)
+        note=f"Надіслано: {len(done)}/{len(p['chats'])}. Формат: {formats}."
+        if errors:
+            note+=" Не всі адресати отримали питання: "+"; ".join(errors)
+        return {"ok":True,"note":note}
 
+
+def due_slots(settings,state,now):
+    today=now.date().isoformat()
+    sent=state.get("q_sent",[]) if state.get("q_day")==today else []
+    due=[t for t in sorted(settings["q_times"]) if t not in sent and t<=now.strftime("%H:%M")]
+    return (due[-1] if due else None),due,sent
+
+
+def arm_channel(enable,confirmed):
+    """Public schedule requires explicit consent, and does not publish past slots on activation."""
+    import appsettings as A
+    from datetime import datetime
+    if confirmed is not True:
+        raise ValueError("Підтвердь зміну автоматичної публікації.")
+    with SEND_LOCK:
+        s=A.load()
+        if enable:
+            if s.get("q_target") not in ("main","test","both"):
+                raise ValueError("Вибери канал або чат і канал.")
+            recipients(s,s["q_target"])
+            now=datetime.now()
+            _,due,sent=due_slots(s,A.load_state(),now)
+            A.put_state(q_day=now.date().isoformat(),q_sent=sorted(set(sent)|set(due)))
+        A.put(q_channel_auto=bool(enable))
+    return {"ok":True,"note":"Автопублікація в канал дозволена." if enable else "Автопублікацію в канал вимкнено."}
+
+
+def check(settings,now=None):
+    from datetime import datetime,timedelta
     import appsettings as A
     import botconfig
     from applog import get_logger
-
     if not settings["q_enabled"] or not settings["q_times"] or not botconfig.is_configured():
         return None
-    now = now or datetime.now()
-    state = A.load_state()
-    latest, due, sent = due_slots(settings, state, now)
-    if not latest:
-        return None
-    h, m = map(int, latest.split(":"))
-    slot_dt = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    # Позначаємо всі часи, що настали: після вимкненого ПК не сиплемо питання пачкою.
-    marks = {"q_day": now.date().isoformat(), "q_sent": sorted(set(sent) | set(due))}
-    if now - slot_dt > timedelta(hours=LATE):
+    # Re-read authoritative settings under the same lock as confirmed manual sends.
+    with SEND_LOCK:
+        s=A.load()
+        if not s["q_enabled"]:
+            return None
+        target=scheduled_target(s)
+        if not target:
+            return None
+        now=now or datetime.now()
+        state=A.load_state()
+        latest,due,sent=due_slots(s,state,now)
+        if not latest:
+            return None
+        h,m=map(int,latest.split(":"))
+        slot_dt=now.replace(hour=h,minute=m,second=0,microsecond=0)
+        marks={"q_day":now.date().isoformat(),"q_sent":sorted(set(sent)|set(due))}
+        # Reserve due slots before sending. No backlog flood or duplicate on restart.
         A.put_state(**marks)
-        return None
-    try:
-        msg, new_state = send_next(settings, state.get("q_state", {}))
-    except Exception as e:
-        get_logger().warning("Питання дня не надіслано: %s", e)
-        A.put_state(**marks)
-        return None
-    A.put_state(q_state=new_state, **marks)
-    get_logger().info("Питання дня надіслано (%s)", latest)
-    return msg
+        if now-slot_dt>timedelta(hours=LATE):
+            return None
+        try:
+            msg,new_state=send_next(s,state.get("q_state",{}),target)
+        except Exception as e:
+            import secretbox
+            get_logger().warning("Питання дня не надіслано: %s",secretbox.mask(e))
+            return None
+        A.put_state(q_state=new_state)
+        get_logger().info("Питання дня надіслано (%s)",latest)
+        if CARD_ERROR["text"]:
+            get_logger().warning("Питання дня: %s",CARD_ERROR["text"])
+        return msg
