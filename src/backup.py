@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from poster import BASE
 
 PLAIN = ["settings.json", "cover.jpg", "cover.png", "background.jpg", "background_thumb.jpg", "logo.png",
-         "standby_bg.jpg", "pairs.json", "stock_seen.json"]
+         "standby_bg.jpg", "pairs.json", "stock_seen.json", "notes.json"]
 SECRET = ["credentials.json", "tg_config.py", "stock_keys.json"]
 FOLDERS = ["ads"]  # уся реклама: тексти, картинки, розклад
 SKIP_IN = {"_draft"}

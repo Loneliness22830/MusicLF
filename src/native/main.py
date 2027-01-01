@@ -294,11 +294,11 @@ def _check():
         engine, br = QQmlApplicationEngine(), B.Bridge()
         engine.rootContext().setContextProperty("backend", br)
         engine.addImportPath(str(HERE))
-        for f in ("Main", "Rail", "TopNav", "SysBox", "Logo", "Backdrop", "Card", "LookCard", "Cities", "Lyrics", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
+        for f in ("Main", "Rail", "TopNav", "SysBox", "Logo", "Backdrop", "Card", "LookCard", "Cities", "Lyrics", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Notes", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())
-        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "looks", "lyrics", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
+        for m in ("scheduler", "chatbot", "tg_schedule", "queuestudio", "standbystudio", "todaystudio", "newstudio", "batchstudio", "filesview", "playerstudio", "historystudio", "notes", "adstudio", "settingsstudio", "moving", "account", "tglogin", "onboarding", "online", "updater", "undo", "quickpost", "montage", "looks", "lyrics", "frame", "archive", "songinfo", "service", "tagger", "numpy", "telethon", "ssl"):
             try:
                 __import__(m)
             except Exception as e:

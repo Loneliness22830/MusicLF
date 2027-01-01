@@ -10,6 +10,7 @@ tg_config.py
 settings.json
 state.json
 native_ui.json
+notes.json
 queue/
 done/
 scheduled/

@@ -21,7 +21,7 @@ import frame
 log = get_logger()
 PREFS = BASE / "native_ui.json"
 PLAY = Path(tempfile.gettempdir()) / "musiclf_play"
-READY = ("today", "new", "batch", "files", "queue", "player", "ads", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
+READY = ("today", "new", "batch", "files", "queue", "player", "ads", "notes", "history", "settings", "standby")  # вкладки, які вже є в новій програмі
 START = time.time()
 _FILE = re.compile(r"^/f/([\w-]{8,40})/\w+$")
 
@@ -251,6 +251,10 @@ def _service(name):
         import lyrics
 
         return lyrics.handle
+    if name == "nt":
+        import notes
+
+        return notes.handle
     if name == "hs":
         import historystudio
         import tg_schedule

@@ -9,7 +9,7 @@ QtObject {
     property string page: ""
     property var hist: []
     property var info: backend.info
-    readonly property var ready: ({standby: "Standby.qml", queue: "Queue.qml", today: "Today.qml", "new": "New.qml", batch: "Batch.qml", files: "Files.qml", player: "Player.qml", history: "History.qml", ads: "Ads.qml", settings: "Settings.qml"})   // вкладки, які вже є тут
+    readonly property var ready: ({standby: "Standby.qml", queue: "Queue.qml", today: "Today.qml", "new": "New.qml", batch: "Batch.qml", files: "Files.qml", player: "Player.qml", history: "History.qml", notes: "Notes.qml", ads: "Ads.qml", settings: "Settings.qml"})   // вкладки, які вже є тут
     signal askSetup(string only)             // майстер: "" — увесь, "tg" — лише вхід у Telegram-акаунт
     signal askUpdate()                       // вікно «Є нова версія»
     signal toast(string text, string kind)
