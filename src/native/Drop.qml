@@ -9,6 +9,7 @@ Rectangle {
     property string icon
     property string tip
     property bool open: false
+    onVisibleChanged: if (!visible) open = false
     property bool plain: false     // лише значок, без стрілки й тла
     property real menuWidth: 0
     signal picked(var k)
@@ -17,6 +18,8 @@ Rectangle {
     color: plain ? (dh.hovered || open ? Theme.fill : "transparent") : dh.hovered || open ? (Theme.invert ? Theme.fill : Theme.mix(Theme.btn, Theme.text, .1)) : Theme.btn
     border.width: plain ? 0 : activeFocus ? 2 : 1; border.color: activeFocus ? Theme.link : Theme.edge; activeFocusOnTab: true
     Keys.onSpacePressed: show(); Keys.onReturnPressed: show(); Keys.onEscapePressed: open = false
+    // Закриття прибирає делегати списку. Завершуємо вибір у контексті самого поля.
+    function choose(key) { open = false; picked(key) }
     function show() {
         const p = mapToItem(null, 0, 0), h = Math.min(items.length * 34 + 12, 380)
         pop.height = h; pop.x = Math.max(8, Math.min(p.x, root.width - pop.width - 10)); pop.y = p.y + height + h + 14 > root.height && p.y > h + 14 ? p.y - h - 6 : p.y + height + 6
@@ -37,7 +40,7 @@ Rectangle {
             MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = false }
             ListView {
                 id: lv
-                anchors { fill: parent; margins: 6 } clip: true; model: d.items; boundsBehavior: Flickable.StopAtBounds
+                anchors { fill: parent; margins: 6 } clip: true; model: d.open ? d.items : []; boundsBehavior: Flickable.StopAtBounds
                 delegate: Rectangle {
                     required property var modelData
                     width: lv.width; height: 34; radius: Theme.r(8); color: ih.hovered ? Theme.a(modelData.bad ? Theme.bad : Theme.text, .1) : "transparent"
@@ -46,7 +49,7 @@ Rectangle {
                     Txt { id: sb; visible: !!modelData.sub; anchors { right: parent.right; rightMargin: 12 } height: parent.height; text: modelData.sub || ""; font.pixelSize: 12; color: Theme.muted }
                     Icon { visible: d.value !== undefined && modelData.k === d.value; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } name: "check"; size: 15; color: Theme.link; weight: 2.2 }
                     HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { d.open = false; d.picked(modelData.k) } }
+                    TapHandler { onTapped: d.choose(modelData.k) }
                 }
             }
             Bar { view: lv }
