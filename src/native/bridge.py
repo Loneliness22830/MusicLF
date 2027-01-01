@@ -386,10 +386,15 @@ class Bridge(QObject):
     restartReady = Signal()
     restartingChanged = Signal()
     updateFound = Signal(str)
+    mediaKey = Signal(str)
+    mediaKeysChanged = Signal()
 
     def __init__(self):
         super().__init__()
         self._restarting = False
+        from mediakeys import MediaKeys
+        self._media_keys = MediaKeys(self.mediaKey.emit)
+        self._registered_media = []
         self._shown, self._theme, self._info, self._looks = True, theme(), info(), 0
         self.ran.connect(lambda done, out: done(out), Qt.ConnectionType.QueuedConnection)
         self._pool = QThreadPool(self)
@@ -403,6 +408,17 @@ class Bridge(QObject):
             self._prefs = {}
 
         frame.LAZY["covers"] = True  # список не чекає, поки намалюються обкладинки
+
+    @Property("QVariantList", notify=mediaKeysChanged)
+    def registeredMediaKeys(self):
+        return self._registered_media
+
+    @Slot(bool)
+    def setMediaKeysActive(self, on):
+        keys = self._media_keys.set_active(on)
+        if keys != self._registered_media:
+            self._registered_media = keys
+            self.mediaKeysChanged.emit()
 
     def busy(self):
         """Чи довго триває якась дія з вікна (створення поста, відправка) — короткі запити не рахуються."""

@@ -122,9 +122,28 @@ Window {
         Txt { id: tipText; x: 12; y: 7; width: Math.min(implicitWidth, 330); text: root.tipOwner ? root.tipOwner.text : ""; font.pixelSize: 13; wrapMode: Text.Wrap; elide: Text.ElideNone; color: Theme.paper }
     }
 
-    Shortcut { sequences: ["Media Play", "Media Pause", "Toggle Media Play/Pause"]; enabled: !!App.deck; onActivated: App.deck.toggle() }
-    Shortcut { sequence: "Media Next"; enabled: !!App.deck; onActivated: App.deck.next(false) }
-    Shortcut { sequence: "Media Previous"; enabled: !!App.deck; onActivated: App.deck.prev() }
+    // Клавіші Fn/Media: Windows надсилає медіакоманди навіть коли вікно сховане.
+    // Реєстрація існує лише доки є поточна пісня; звичайні F9–F11 не перехоплюємо.
+    readonly property bool mediaActive: !!App.deck && !!App.deck.track && !root.locked && !backend.restarting
+    onMediaActiveChanged: backend.setMediaKeysActive(mediaActive)
+    function mediaCommand(action) {
+        if (!mediaActive) return
+        switch (action) {
+        case "toggle": App.deck.toggle(); break
+        case "play": App.deck.play(); break
+        case "pause": App.deck.pause(); break
+        case "next": App.stopSounds(); App.pauseVideos(); App.deck.next(false); break
+        case "prev": App.stopSounds(); App.pauseVideos(); App.deck.prev(); break
+        case "stop": App.deck.stop(); break
+        }
+    }
+    Connections { target: backend; function onMediaKey(action) { root.mediaCommand(action) } }
+    Shortcut { sequence: "Toggle Media Play/Pause"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("toggle") < 0; onActivated: root.mediaCommand("toggle"); autoRepeat: false }
+    Shortcut { sequence: "Media Play"; enabled: root.mediaActive; onActivated: root.mediaCommand("play"); autoRepeat: false }
+    Shortcut { sequence: "Media Pause"; enabled: root.mediaActive; onActivated: root.mediaCommand("pause"); autoRepeat: false }
+    Shortcut { sequence: "Media Next"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("next") < 0; onActivated: root.mediaCommand("next"); autoRepeat: false }
+    Shortcut { sequence: "Media Previous"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("prev") < 0; onActivated: root.mediaCommand("prev"); autoRepeat: false }
+    Shortcut { sequence: "Media Stop"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("stop") < 0; onActivated: root.mediaCommand("stop"); autoRepeat: false }
     Shortcut { sequence: "Alt+Left"; onActivated: App.back() }
     Shortcut { sequence: "F11"; onActivated: root.visibility = root.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
     Shortcut { sequence: "Escape"; enabled: root.visibility === Window.FullScreen; onActivated: root.visibility = Window.Windowed }

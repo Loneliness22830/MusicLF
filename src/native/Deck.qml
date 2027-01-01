@@ -21,7 +21,9 @@ Item {
     function open() { if (!track) return; const u = backend.play(track.u); if (!u) { skip(); return } mp.source = u; mp.play() }
     function skip() { if (++fails < Math.min(8, list.length)) next(true); else { mp.stop(); App.toast("Файли цього списку вже перемістили. Онови «Плеєр»", "warn") } }
     function toggle() { if (!track) return; if (mp.playing) mp.pause(); else { App.stopSounds(); App.pauseVideos(); if (String(mp.source)) mp.play(); else open() } }
+    function play() { if (track && !mp.playing) toggle() }
     function pause() { mp.pause() }
+    function stop() { mp.stop() }
     function next(auto) { if (!list.length) return; if (at + 1 >= order.length) { if (!repeat && auto) { mp.stop(); return } if (shuffle) order = mix(-1); at = 0 } else at++; open() }
     function prev() { if (pos > 4 || at < 1) { mp.position = 0; if (!mp.playing) toggle(); return } at--; open() }
     function playNext(t) { const l = list.concat([t]), o = order.slice(); o.splice(at + 1, 0, l.length - 1); list = l; order = o }
