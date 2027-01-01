@@ -19,6 +19,11 @@ STYLES = {"classic": "Класика", "neon": "Неон", "minimal": "Міні�
 ANIMATIONS = {"pulse": "М’яке дихання", "orbit": "Рух акцентів", "glow": "Пульс кольору"}
 GENRES = {"love": "Кохання", "deep": "Роздуми", "music": "Музика", "dream": "Мрії", "custom": "Власне питання"}
 EXT = {"photo": "png", "gif": "gif", "sticker": "webp"}
+# The outer cutout and frame share one rounded geometry. The frame is inset
+# far enough to remain on fully opaque pixels, including all four corners.
+STICKER_INSET = 10
+STICKER_RADIUS = 40
+STICKER_FRAME_GAP = 6
 
 
 def kind(settings):
@@ -113,7 +118,7 @@ def _base(s, style, w, h):
     return base, bg, ink, acc
 
 
-def _decor(base, style, acc, bg, s, progress=0.0):
+def _decor(base, style, acc, bg, s, progress=0.0, sticker=False):
     from PIL import ImageDraw, Image
     w,h=base.size;m=min(w,h)
     canvas=base.copy().convert("RGBA")
@@ -144,8 +149,9 @@ def _decor(base, style, acc, bg, s, progress=0.0):
     elif style == "minimal":
         d.rounded_rectangle((int(w*.09),int(h*.11),int(w*.09+m*.09),int(h*.11+m*.008)),radius=2,fill=(*acc,int(210*power)))
     if s.get("q_border",True):
-        edge=int(m*.025)
-        d.rounded_rectangle((edge,edge,w-edge-1,h-edge-1),radius=int(m*.04),
+        edge=STICKER_INSET+STICKER_FRAME_GAP if sticker else int(m*.025)
+        radius=STICKER_RADIUS-STICKER_FRAME_GAP if sticker else int(m*.04)
+        d.rounded_rectangle((edge,edge,w-edge-1,h-edge-1),radius=radius,
                             outline=(*acc,int((95+35*pulse)*power)),width=thickness)
     return Image.alpha_composite(canvas,deco)
 
@@ -204,9 +210,20 @@ def _layout_text(w,h,genre,text,s,ink,acc):
     return layer
 
 
+def _sticker_mask(w,h):
+    from PIL import Image, ImageDraw
+    scale=4
+    mask=Image.new("L",(w*scale,h*scale))
+    edge=STICKER_INSET
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (edge*scale,edge*scale,(w-edge)*scale-1,(h-edge)*scale-1),
+        radius=STICKER_RADIUS*scale,fill=255)
+    return mask.resize((w,h),Image.Resampling.LANCZOS)
+
+
 def render(genre, text, settings, fmt=None):
     """Return exact media payload plus lightweight visual preview. Raises on invalid layout."""
-    from PIL import Image, ImageDraw
+    from PIL import Image
     fmt=fmt or kind(settings)
     if fmt not in FORMATS:
         raise ValueError("Невідомий формат питання.")
@@ -224,19 +241,22 @@ def render(genre, text, settings, fmt=None):
     base,bg,ink,acc=_base(settings,style,w,h)
     text_layer=_layout_text(w,h,genre,text,settings,ink,acc)
     def frame(frac):
-        return Image.alpha_composite(_decor(base,style,acc,bg,settings,frac),text_layer)
+        return Image.alpha_composite(_decor(base,style,acc,bg,settings,frac,sticker=fmt=="sticker"),text_layer)
     im=frame(0)
     if fmt=="photo":
         data=_save(im.convert("RGB"),"PNG",optimize=True)
     elif fmt=="sticker":
         # Telegram static stickers: square 512 px with transparent rounded corners.
-        mask=Image.new("L",(512,512));ImageDraw.Draw(mask).rounded_rectangle((10,10,501,501),radius=40,fill=255)
-        im.putalpha(mask)
+        im.putalpha(_sticker_mask(w,h))
         data=_save(im,"WEBP",lossless=True,method=4)
         if len(data)>512*1024:
             data=_save(im,"WEBP",quality=85,method=4)
         if len(data)>512*1024:
             raise ValueError("Стікер завеликий для Telegram: спробуй простіше тло.")
+        # Decode the actual upload, including any lossy WebP fallback, so the
+        # live preview exactly matches Telegram's transparent card.
+        with Image.open(io.BytesIO(data)) as packed:
+            im=packed.convert("RGBA")
     else:
         fps=max(4,min(8,int(settings.get("q_gif_fps",6))))
         duration=max(2,min(5,int(settings.get("q_gif_seconds",3))))

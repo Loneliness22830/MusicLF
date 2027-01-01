@@ -8,7 +8,7 @@ from datetime import datetime,timedelta
 from pathlib import Path
 
 os.environ.update(QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software")
-from PIL import Image
+from PIL import Image, ImageDraw, ImageChops
 from PySide6.QtCore import QCoreApplication,QEvent,QUrl,QPointF,Qt
 from PySide6.QtQml import QQmlApplicationEngine,QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
@@ -62,6 +62,31 @@ def run(folder):
     r=D.render("music","Яка пісня сьогодні?",dict(s,q_format="sticker"))
     im=Image.open(io.BytesIO(r["data"]))
     assert im.size==(512,512) and im.mode=="RGBA" and im.getpixel((0,0))[3]==0 and len(r["data"])<512*1024
+
+    # Every point of the rounded sticker frame must sit within the opaque
+    # cutout. Compare the decoded WebP with the border disabled on all styles;
+    # all four curves and straight sides must be visibly present, not clipped.
+    for style in (k for k in D.STYLES if k!="random"):
+        opts=dict(s,q_format="sticker",q_style=style,q_palette="custom",
+                  q_bg_color="#101827",q_accent="#37ABD9",q_decor=100)
+        framed=D.render("love","Що б ти обрав(ла): кохати безмежно чи бути безмежно коханим(ою)?",dict(opts,q_border=True))
+        plain=D.render("love","Що б ти обрав(ла): кохати безмежно чи бути безмежно коханим(ою)?",dict(opts,q_border=False))
+        with Image.open(io.BytesIO(framed["data"])) as picture, Image.open(io.BytesIO(plain["data"])) as other:
+            actual=picture.convert("RGBA")
+            assert actual.size==(512,512) and actual.getpixel((0,0))[3]==0
+            assert len(framed["data"])<=512*1024
+            edge=D.STICKER_INSET+D.STICKER_FRAME_GAP
+            expected=Image.new("L",(512,512))
+            ImageDraw.Draw(expected).rounded_rectangle((edge,edge,511-edge,511-edge),
+                radius=D.STICKER_RADIUS-D.STICKER_FRAME_GAP,outline=255,width=2)
+            delta=ImageChops.difference(actual.convert("RGB"),other.convert("RGB"))
+            for x,y in [(x,y) for y in range(512) for x in range(512) if expected.getpixel((x,y))]:
+                assert actual.getpixel((x,y))[3]==255,(style,x,y,"border clipped by alpha")
+                assert max(delta.getpixel((x,y)))>0,(style,x,y,"missing border")
+            with Image.open(io.BytesIO(framed["preview"])) as prev:
+                assert prev.size==actual.size and prev.convert("RGBA").tobytes()==actual.tobytes()
+            if style=="neon":
+                actual.save("/tmp/mlf-sticker-fixed.png")
 
     # Preview is send/rotation-free; confirmed delivery uses exact cached media, one use.
     st=A.load_state()
