@@ -65,6 +65,7 @@ Item {
 
     component Round: Rectangle { id: rb; property string icon; property bool big: false; property bool on: false; property string tip; property string mark; signal clicked()
         width: big ? 60 : 40; height: width; radius: Theme.r(width / 2); color: big ? (rh.hovered ? Qt.lighter(Theme.accent, 1.14) : Theme.accent) : rh.hovered ? Theme.fill : "transparent"
+        PulseLight { visible: rb.big; hot: rh.hovered }
         Icon { anchors.centerIn: parent; name: rb.icon; size: rb.big ? 28 : 20; color: rb.big ? Theme.on : rb.on ? Theme.link : rh.hovered ? Theme.text : Theme.muted }
         Txt { visible: !!rb.mark; x: parent.width - 14; y: 3; text: rb.mark; font.pixelSize: 10; font.weight: 700; color: Theme.link }
         Rectangle { visible: rb.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 4; height: 4; radius: Theme.r(2); color: Theme.link }
@@ -82,13 +83,18 @@ Item {
         visible: !p.big
         x: 34; y: 108; width: Math.max(270, Math.min(360, parent.width * .28)); height: parent.height - y - 26
         readonly property real art: Math.max(120, Math.min(width - 48, height - 314 - acts.height))
-        Card { anchors.fill: parent; radius: Theme.r(16); }
+        Card {
+            anchors.fill: parent; radius: Theme.r(16)
+            from: Theme.pulse ? Theme.mix(Theme.card, Theme.violet, Theme.dark ? .17 : .07) : Theme.card
+            to: Theme.card2
+        }
         RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.cur ? p.cur.c : ""; visible: !!p.cur && !!p.cur.c }
         Column {
-            x: 24; y: 24; width: parent.width - 48; spacing: 0
+            x: 24; y: Theme.pulse ? Math.max(24, Math.min(68, (now.height - height) / 2)) : 24
+            width: parent.width - 48; spacing: 0
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: now.art; height: width; radius: Theme.r(16); color: Theme.box
                 Icon { anchors.centerIn: parent; name: "note"; size: 60; color: Theme.faint; weight: 1.1; visible: !ac.ready }
-                RoundImg { id: ac; anchors.fill: parent; radius: Theme.r(16); source: p.cur ? p.cur.c : "" } }
+                RoundImg { id: ac; songTitle: p.cur && p.cur.t || "Music L.F."; anchors.fill: parent; radius: Theme.r(16); source: p.cur ? p.cur.c : "" } }
             Item { width: 1; height: 18 }
             Txt { width: parent.width; text: p.cur ? p.cur.t : "Нічого не грає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.a || " " : "Обери пісню праворуч"; color: Theme.muted; horizontalAlignment: Text.AlignHCenter }
@@ -104,9 +110,10 @@ Item {
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "next"; tip: "Наступна"; onClicked: if (p.dk) p.dk.next(false) }
                 Round { anchors.verticalCenter: parent.verticalCenter; icon: "repeat"; on: !p.dk || p.dk.repeat > 0; mark: p.dk && p.dk.repeat === 2 ? "1" : ""; tip: ["Без повтору", "Повторювати весь список", "Повторювати одну"][p.dk ? p.dk.repeat : 1]; onClicked: if (p.dk) p.dk.setRepeat((p.dk.repeat + 1) % 3) } }
             Item { width: 1; height: 10 }
-            Flow { id: acts; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; width: Math.min(parent.width, wb.width + 8 + (cb.visible ? cb.width : 0))
-            Btn { id: wb; visible: !!p.cur; icon: "mic"; kind: p.words ? "acc" : "solid"; text: "Текст"; tip: p.words ? "Сховати текст (T)" : "Текст пісні в такт музиці (T)"; onClicked: p.toggleWords() }
-            Btn { id: cb; visible: !!p.cur && p.cur.k !== "cut"; readonly property bool has: !!p.cur && p.items.length >= 0 && p.isCut(p.cur); enabled: !p.busyCut
+            Flow { id: acts; readonly property real paddingX: Theme.pulse && parent.width < 257 ? 7 : 13
+                anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; width: Math.min(parent.width, wb.width + 8 + (cb.visible ? cb.width : 0))
+            Btn { id: wb; pad: acts.paddingX; visible: !!p.cur; icon: "mic"; kind: p.words ? "acc" : "solid"; text: "Текст"; tip: p.words ? "Сховати текст (T)" : "Текст пісні в такт музиці (T)"; onClicked: p.toggleWords() }
+            Btn { id: cb; pad: acts.paddingX; visible: !!p.cur && p.cur.k !== "cut"; readonly property bool has: !!p.cur && p.items.length >= 0 && p.isCut(p.cur); enabled: !p.busyCut
                 icon: has ? "check" : "scissors"; kind: "solid"; text: has ? "Є для монтажу" : "Для монтажу"; tip: has ? "Копія вже в папці. Натисни, щоб прибрати її" : "Скопіювати в папку «Для монтажу» під старою назвою (M)"; onClicked: { p.cut(p.cur); p.forceActiveFocus() } } }
             Item { width: 1; height: 10 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10; Icon { anchors.verticalCenter: parent.verticalCenter; name: App.vol > 0 ? "volume" : "mute"; size: 17; color: Theme.muted } Slide { width: 130; value: App.vol; fill: Theme.muted; onMoved: v => App.vol = v; onDone: v => App.setVol(v) } }
@@ -143,15 +150,17 @@ Item {
                 readonly property bool on: !!p.cur && p.cur.u === modelData.u
                 readonly property bool asked: p.ask === modelData.p
                 readonly property bool sel: p.picking && !!p.picks[modelData.p]
-                width: list.width - 10; height: 54; radius: Theme.r(11); color: sel ? Theme.a(Theme.accent, Theme.dark ? .13 : .28) : on ? Theme.a(Theme.accent, .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                width: list.width - 10; height: 54; radius: Theme.r(11); color: sel ? Theme.a(Theme.accent, Theme.dark ? .13 : .28) : on ? Theme.a(Theme.accent, Theme.pulse ? .23 : .18) : rh.hovered ? Theme.a(Theme.text, .05) : "transparent"
+                border.width: Theme.pulse && on ? 1 : 0; border.color: Theme.a(Theme.violet, .56)
                 HoverHandler { id: rh }
                 TapHandler { enabled: !r.asked; onTapped: pt => { if (p.picking && pt.position.x > 44 && pt.position.x < 88) p.play(r.index); else if (p.picking) p.pick(r.index, !!(point.modifiers & Qt.ShiftModifier)); else p.play(r.index); p.forceActiveFocus() } }
                 Rectangle { visible: p.picking; x: 13; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; color: r.sel ? Theme.accent : Theme.box; border.color: Theme.text; Icon { anchors.centerIn: parent; visible: r.sel; name: "check"; size: 14; color: Theme.on } }
                 Txt { visible: !p.picking && !r.on && !rh.hovered; width: 44; height: parent.height; horizontalAlignment: Text.AlignHCenter; text: r.index + 1; font.pixelSize: 12; color: Theme.muted }
                 Icon { visible: !p.picking && !r.on && rh.hovered; x: 14; anchors.verticalCenter: parent.verticalCenter; name: "play"; size: 17 }
-                Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: Theme.r(1.5); color: Theme.link; anchors.verticalCenter: parent.verticalCenter; height: 5
-                    SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing; loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
-                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: Theme.r(8); source: r.modelData.c }
+                Row { visible: r.on && !p.picking; x: 15; spacing: 2.5; height: parent.height; Repeater { model: 3; Rectangle { required property int index; width: 3; radius: Theme.r(1.5); color: Theme.pulse ? Theme.accent2 : Theme.link; anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.pulse ? [8, 15, 11][index] : 5
+                    SequentialAnimation on height { running: r.on && !!p.dk && p.dk.playing && (!Theme.pulse || Theme.motion); loops: Animation.Infinite; NumberAnimation { to: 16; duration: 330 + index * 90 } NumberAnimation { to: 5; duration: 360 + index * 70 } } } } }
+                Rectangle { x: 44; y: 6; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 18; color: Theme.faint } RoundImg { id: cv; songTitle: r.modelData.t || ""; anchors.fill: parent; radius: Theme.r(8); source: r.modelData.c }
                     Rectangle { visible: p.picking && rh.hovered; anchors.fill: parent; color: "#99000000"; Icon { anchors.centerIn: parent; name: r.on && !!p.dk && p.dk.playing ? "pause" : "play"; size: 18; color: "white" } } }
                 Column { x: 98; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 98 - rt.width - 14
                     Row { spacing: 7; Txt { text: r.modelData.t; font.weight: 600; width: Math.min(implicitWidth, r.width - 150 - rt.width); color: r.on ? Theme.link : Theme.text } Tag { visible: r.modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } }

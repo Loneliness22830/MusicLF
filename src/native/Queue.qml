@@ -170,7 +170,7 @@ Item {
                     Rectangle { visible: row.on; width: 3; height: 42; radius: Theme.r(2); anchors.verticalCenter: parent.verticalCenter; color: Theme.meter }
                     Rectangle { x: 10; y: 7; width: 52; height: 52; radius: Theme.r(9); color: Theme.box
                         Icon { anchors.centerIn: parent; visible: !th.ready; name: row.p && !row.p.songs.length ? "film" : "note"; size: 22; color: Theme.faint }
-                        RoundImg { id: th; anchors.fill: parent; radius: Theme.r(9); source: !row.p ? "" : row.p.probe && row.p.probe.th || (row.p.songs[0] || {}).c || "" }
+                        RoundImg { id: th; songTitle: row.p && row.p.songs.length && row.p.songs[0].t || ""; anchors.fill: parent; radius: Theme.r(9); source: !row.p ? "" : row.p.probe && row.p.probe.th || (row.p.songs[0] || {}).c || "" }
                         Rectangle { visible: row.can && !q.picking && rm.containsMouse; x: -5; y: -4; width: 22; height: 22; radius: Theme.r(11); color: rm.corner ? Theme.accent : Theme.card; border.width: 1.5; border.color: rm.corner ? Theme.accent : Theme.muted; Icon { anchors.centerIn: parent; name: "check"; size: 12; weight: 2.6; color: rm.corner ? Theme.on : Theme.muted } }
                         Rectangle { visible: row.can && q.picking; anchors.fill: parent; radius: Theme.r(9); color: Qt.rgba(6/255, 10/255, 20/255, row.marked ? .3 : .5)
                             Rectangle { anchors.centerIn: parent; width: 26; height: 26; radius: Theme.r(13); color: row.marked ? Theme.accent : Qt.rgba(0, 0, 0, .35); border.width: 2; border.color: row.marked ? Theme.accent : "#ffffff"; Icon { visible: row.marked; anchors.centerIn: parent; name: "check"; size: 15; weight: 2.6; color: Theme.on } } } }
@@ -192,7 +192,13 @@ Item {
         Txt { visible: !!q.s && q.s.items.length > 0 && !q.rows.length; x: 8; width: list.width; y: 150; horizontalAlignment: Text.AlignHCenter; text: "Нічого не знайдено"; color: Theme.muted }
         Rectangle { visible: !!q.s && q.s.items.length > 0; x: list.x + list.width + 4; y: 55; width: 1; height: parent.height - 56; color: Theme.line }
 
-        Column { visible: !!q.s && !q.s.items.length; anchors.centerIn: parent; spacing: 8
+        PulseWave {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: emptyHint.y + 20 - height/2; width: parent.width - 36
+            height: Math.min(158, width*.23, parent.height*.4)
+            visible: emptyHint.visible; hollow: true; opacity: .87
+        }
+        Column { id: emptyHint; visible: !!q.s && !q.s.items.length; anchors.centerIn: parent; spacing: 8
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "queue"; size: 42; color: Theme.ico; weight: 1.2 }
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Черга порожня"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws}
             Txt { anchors.horizontalCenter: parent.horizontalCenter; text: "Перетягни сюди відео й пісні або склади пости у «Пакетно»"; color: Theme.muted } }
@@ -249,7 +255,7 @@ Item {
                         icon: "note"; title: "Пісні · " + body.p.songs.length
                         Repeater { model: body.p.songs
                             Item { required property var modelData; readonly property bool on: App.songOn && App.song === modelData.u; width: parent.width; height: 50
-                                Rectangle { y: 4; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 19; color: Theme.faint } RoundImg { id: cv; anchors.fill: parent; radius: Theme.r(8); source: modelData.c || "" } }
+                                Rectangle { y: 4; width: 42; height: 42; radius: Theme.r(8); color: Theme.box; Icon { anchors.centerIn: parent; visible: !cv.ready; name: "note"; size: 19; color: Theme.faint } RoundImg { id: cv; songTitle: modelData.t || ""; anchors.fill: parent; radius: Theme.r(8); source: modelData.c || "" } }
                                 Column { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54 - 96; Row { spacing: 7; Txt { text: modelData.t; font.weight: 600; width: Math.min(implicitWidth, side.width - 210) } Tag { visible: modelData.e8; text: "8D"; ink: Theme.link; anchors.verticalCenter: parent.verticalCenter } } Txt { width: parent.width; text: modelData.a || ""; color: Theme.muted; font.pixelSize: 13 } }
                                 Txt { anchors { right: parent.right; rightMargin: 46 } height: parent.height; text: modelData.d ? App.dur(modelData.d) : ""; color: Theme.muted; font.pixelSize: 13 }
                                 Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 34; height: 34; radius: Theme.r(17); color: on || ph.hovered ? Theme.accent : Theme.fill; Icon { anchors.centerIn: parent; name: on ? "pause" : "play"; size: 17; color: on || ph.hovered ? Theme.on : Theme.text } HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: App.playSong(modelData.u) } } } }

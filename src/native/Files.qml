@@ -97,13 +97,19 @@ Item {
         id: side
         visible: !!f.s; anchors { right: parent.right; rightMargin: 34 } y: 108; width: Math.max(290, Math.min(400, f.width * .3)); height: win.height
         Card { anchors.fill: parent; radius: Theme.r(16); }
-        Column { visible: !f.v && !f.g; anchors.centerIn: parent; spacing: 9; width: parent.width - 50
+        PulseWave {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: emptyHint.y + 20 - height/2; width: parent.width - 36
+            height: Math.min(158, width*.23, parent.height*.4)
+            visible: emptyHint.visible; hollow: true; opacity: .87
+        }
+        Column { id: emptyHint; visible: !f.v && !f.g; anchors.centerIn: parent; spacing: 9; width: parent.width - 50
             Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "files"; size: 38; color: Theme.ico; weight: 1.2 } Txt { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Обери відео чи пісню"; color: Theme.muted } }
         Item {
             visible: (!!f.v || !!f.g) && !f.lab; anchors { fill: parent; margins: 16 }
             VideoBox { id: vb; visible: !!f.v; width: parent.width; height: Math.min(wide ? width * 9 / 16 : 420, parent.height - info.height - 14); path: f.v ? App.root(f.v.rel) : ""; thumb: f.pr ? f.pr.th : ""; key: f.v ? f.v.rel + f.v.size : "" }
             Rectangle { id: sc; visible: !!f.g; anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(parent.width, parent.height - info.height - 14, 320); height: width; radius: Theme.r(14); color: Theme.box
-                Icon { anchors.centerIn: parent; visible: !gcv.ready; name: "note"; size: 56; color: Theme.faint; weight: 1.1 } RoundImg { id: gcv; anchors.fill: parent; radius: Theme.r(14); source: f.g ? f.g.c : "" }
+                Icon { anchors.centerIn: parent; visible: !gcv.ready; name: "note"; size: 56; color: Theme.faint; weight: 1.1 } RoundImg { id: gcv; songTitle: f.g && f.g.t || ""; anchors.fill: parent; radius: Theme.r(14); source: f.g ? f.g.c : "" }
                 Rectangle { readonly property bool on: !!f.g && App.songOn && App.song === f.g.u; anchors.centerIn: parent; width: 58; height: 58; radius: Theme.r(29); color: gh.hovered || on ? Theme.accent : Qt.rgba(0, 0, 0, .55); Icon { anchors.centerIn: parent; name: parent.on ? "pause" : "play"; size: 28; color: "#fff" } HoverHandler { id: gh; cursorShape: Qt.PointingHandCursor } TapHandler { onTapped: App.playSong(f.g.u) } } }
             Column {
                 id: info

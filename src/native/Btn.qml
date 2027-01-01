@@ -26,8 +26,9 @@ Rectangle {
          : inv ? Theme.text : hot ? Theme.mix(Theme.btn, Theme.text, .1) : Theme.btn
     border.width: activeFocus ? 2 : kind === "ghost" ? 0 : 1
     border.color: activeFocus ? Theme.link : kind === "redfill" ? Theme.danger : kind === "red" ? (Theme.invert ? Theme.badInk : Theme.a(Theme.badInk, .45)) : kind === "acc" ? (Theme.invert && !Theme.dark ? Theme.edge : "transparent") : Theme.btnEdge
-    Behavior on color { enabled: !Theme.invert; ColorAnimation { duration: 110 } }
+    Behavior on color { enabled: !Theme.invert && (!Theme.pulse || Theme.motion); ColorAnimation { duration: 110 } }
     Loader { anchors.fill: parent; z: -1; active: Theme.deco === "glow" && !Theme.lite && b.kind === "acc" && b.enabled && b.visible; sourceComponent: RectangularShadow { radius: b.radius; blur: 14; color: Theme.a(Theme.accent, .45) } }
+    PulseLight { visible: b.kind === "acc" && b.enabled; anchors.margins: b.activeFocus ? 2 : 0; hot: b.hot }
     activeFocusOnTab: true
     Keys.onSpacePressed: clicked()
     Keys.onReturnPressed: clicked()

@@ -27,7 +27,8 @@ Rectangle {
                 readonly property color pick: seg.dusk ? Theme.nightAccent : Theme.pick
                 readonly property color pickInk: seg.dusk ? Theme.ink(Theme.nightAccent) : Theme.pickInk
                 Rectangle { visible: Theme.invert && parent.index > 0; width: 1; height: parent.height; color: seg.border.color }
-                Behavior on color { ColorAnimation { duration: 130 } }
+                PulseLight { visible: parent.on && !seg.dusk; hot: hov.hovered }
+                Behavior on color { enabled: !Theme.pulse || Theme.motion; ColorAnimation { duration: 130 } }
                 Row {
                     id: inner
                     anchors.centerIn: parent; spacing: 7

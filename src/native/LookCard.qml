@@ -18,6 +18,7 @@ Rectangle {
         Repeater { model: c.m.back === 5 ? [[-.08, -.2, 62, "#8f93f2"], [.78, .02, 48, "#6d7cf0"], [.5, .45, 56, "#7fe0d6"], [.8, .72, 34, "#8a86f0"]] : []
             Rectangle { required property var modelData; x: w.width * modelData[0]; y: 104 * modelData[1]; width: modelData[2]; height: width; radius: width / 2; gradient: Gradient { GradientStop { position: 0; color: "#e8efff" } GradientStop { position: 1; color: modelData[3] } } opacity: .8 } }
         Rectangle { visible: c.m.back === 4 || c.m.back === 3; width: parent.width; height: parent.height; gradient: Gradient { GradientStop { position: c.m.back === 3 ? 1 : 0; color: Qt.alpha(c.m.accent, .22) } GradientStop { position: c.m.back === 3 ? .4 : 1; color: "transparent" } } }
+        PulseWave { preview: true; visible: c.m.k === "pulse"; x: 72; y: 3; width: parent.width - 76; height: 28 }
         // меню
         Rectangle { visible: !c.upper; x: c.m.nav === "float" ? 5 : 0; y: x; width: c.m.nav === "tiles" ? 22 : 15; height: 104 - y * 2; radius: x; color: c.m.side
             Column { anchors.horizontalCenter: parent.horizontalCenter; y: 8; spacing: 5

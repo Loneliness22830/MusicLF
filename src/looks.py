@@ -38,6 +38,7 @@ def _night(bg="#04060b", card="#e6101828", edge="#29829fd7", ink="#ffffff", ink2
 
 
 _N_SPACE = _night()
+_PULSE_N = _night("#09071b", "#ed18142e", "#6852ae", "#f9f7ff", "#ddd9f6", "#b6addb", "#322559", "#f566e2")
 _BRUT_N = _night("#0a0a0a", "#0a0a0a", "#4a4a4a", "#f3f2ed", "#c9c8c2", "#a3a29c", "#262626", "#f3f2ed")
 _BRUT_RAIL = dict(rink="#f3f2ed", rink2="#c9c8c2", rdim="#8f8e88", rhair="#3a3a3a", rhot="#1c1c1c", ron="#c8f000", good="#8fd400",
                   warn="#ff9d1e", bad="#ff4a3d", accent2="#5b3df5", **_BRUT_N)
@@ -51,6 +52,23 @@ LOOKS = {
              "#c8f000", "#5b3df5", ico="#0a0a0a", pick="#0a0a0a", pickInk="#f5f4ef", meter="#0a0a0a", goodInk="#3f6f00", warnInk="#a35400",
              badInk="#cf1f12", selK=.42, btn="#f5f4ef", btnEdge="#0a0a0a", **_BRUT_RAIL),
         rk=0, head="Brut Head", hw=400, label="Brut Label", lw=400, tagf="Brut Label", tagw=400, caps=1, hcaps=1, ws=2, ls=.3, invert=True, globe=0),
+    "pulse": _look(
+        "Неонова хвиля", "Ультрафіолет, рожевий і ціан",
+        _pal("#0b0918", "#100e21", "#1d1934", "#131128", "#302950", "#100e22", "#363051", "#63538f", "#3c345e",
+             "#f7f5ff", "#dedaf5", "#b2abce", "#8c86ae", "#8546fa", "#c7aaff",
+             pulseStart="#7136ee", pulseEnd="#ae2dcd", card2="#17142c", pop="#211c3a", accent2="#48e6ff", meter="#50defe", ico="#aba3ce",
+             good="#42e6b3", warn="#ffbf60", bad="#ff6695", pickInk="#ffffff",
+             btn="#2b2546", btnEdge="#473c6d", ron="#392264", ronInk="#64ebff", rhot="#241d42",
+             ga="#160936", gb="#67edff", gk=.84,
+             **_PULSE_N),
+        _pal("#f2efff", "#faf9ff", "#ffffff", "#f2efff", "#e6e0ff", "#faf9ff", "#dcd5f2", "#b7a9df", "#d6ccef",
+             "#1c1539", "#403558", "#62587f", "#7c7198", "#6733dc", "#5823be",
+             pulseStart="#592bd1", pulseEnd="#9a23ac", card2="#fcfbff", pop="#ffffff", accent2="#007d9a", meter="#007d9a", ico="#6e6197",
+             good="#0eaf8a", goodInk="#007459", warn="#ed8a24", warnInk="#984700", bad="#ec426d", badInk="#b41a49",
+             btn="#f4f0ff", btnEdge="#d7ccf6", ron="#e6ddff", ronInk="#5322c5", rhot="#eee8ff",
+             ga="#160936", gb="#67edff", gk=.84,
+             **_PULSE_N),
+        rk=1.14, font="MLF Inter", label="MLF Inter", tagf="MLF Inter", tagw=600, globe=2, deco="pulse", want="dark"),
     "orbit": _look(
         "Орбіта", "Зорі, тонкі лінії, бурштин",
         _pal("#05080f", "#e6070b13", "#d90a101a", "#99131c2a", "#1b2636", "#b30a101a", "#1f8fb4d8", "#408fb4d8", "#2b8fb4d8", "#eef3f8", "#c3ceda", "#8493a5", "#56657a",

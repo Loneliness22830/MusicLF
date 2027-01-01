@@ -23,6 +23,20 @@ Rectangle {
                 gradient: Gradient { orientation: side ? Gradient.Vertical : Gradient.Horizontal; GradientStop { position: 0; color: "transparent" } GradientStop { position: .5; color: Theme.accent } GradientStop { position: 1; color: "transparent" } } }
             Beam { x: card.radius } Beam { side: true; y: card.radius }
             Beam { x: parent.width - width - card.radius; y: parent.height - height } Beam { side: true; x: parent.width - width; y: parent.height - height - card.radius } } }
+    // Короткий відблиск на верхній грані великих панелей.
+    Loader {
+        active: Theme.pulse && !Theme.lite && card.visible && card.width > 190 && card.height > 86
+        x: card.radius; width: Math.min(310, card.width - 2*card.radius); height: 1
+        sourceComponent: Rectangle {
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: .28; color: Theme.a(Theme.violet, .83) }
+                GradientStop { position: .66; color: Theme.a(Theme.pink, .38) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+    }
     // скло: світлий відблиск угорі
     Loader { anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: card.radius; rightMargin: card.radius } height: 1; active: Theme.deco === "glass" && card.visible
         sourceComponent: Rectangle { gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "transparent" } GradientStop { position: .3; color: "#ccffffff" } GradientStop { position: 1; color: "transparent" } } } }
