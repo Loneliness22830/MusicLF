@@ -11,6 +11,7 @@ state.json: службові дані планувальника (скільки
 import copy
 import json
 import re
+from questioncatalog import GENRES as QUESTION_GENRES, STYLES as QUESTION_STYLES, PALETTES as QUESTION_PALETTES, LAYOUTS as QUESTION_LAYOUTS
 import threading
 from datetime import date, datetime
 from datetime import time as dtime
@@ -194,7 +195,7 @@ DEFAULTS = {
     "q_custom": "",
     "q_size": "square1080",
     "q_width": 1080, "q_height": 1080,
-    "q_style": "classic", "q_palette": "theme",
+    "q_style": "classic", "q_palette": "theme", "q_layout":"balanced",
     "q_bg_color": "#10111c", "q_text_color": "#faf9ff", "q_accent": "#7c5cff",
     "q_use_bg": False, "q_bg_dim": 55,
     "q_font_scale": 100, "q_margin": 9, "q_weight": "bold", "q_align": "left",
@@ -263,7 +264,8 @@ DEFAULTS = {
     "q_enabled": True,
     "q_target": "chat",  # chat — тобі в чат з ботом; main / test — у канал
     "q_times": ["10:00", "15:00", "21:00"],
-    "q_genres": ["love", "deep", "music", "dream"],  # тестовий канал (бот у ньому адмін): глянути, як виглядатиме пост
+    "q_catalog_version": 2,  # one-time genre-selection migration
+    "q_genres": list(QUESTION_GENRES),  # тестовий канал (бот у ньому адмін): глянути, як виглядатиме пост
     "notify_on_success": True,
     "notify_on_error": True,
     "low_stock_hours": 24,
@@ -531,12 +533,12 @@ def sanitize(raw):
         elif key == "q_target":
             if v in ("chat", "main", "test", "both"):
                 s[key] = v
-        elif key in ("q_format","q_source","q_size","q_style","q_palette","q_weight","q_align","q_animation"):
+        elif key in ("q_format","q_source","q_size","q_style","q_palette","q_layout","q_weight","q_align","q_animation"):
             allowed = {"q_format": ("text","photo","gif","sticker"), "q_source": ("cycle","random","custom","mixed"),
                        "q_size": ("square720","square1080","portrait","story","landscape","wide","custom"),
-                       "q_style": ("classic","neon","minimal","vinyl","paper","random"),
-                       "q_palette": ("preset","theme","custom"), "q_weight": ("bold","normal"),
-                       "q_align": ("left","center"), "q_animation": ("pulse","orbit","glow")}
+                       "q_style": tuple(QUESTION_STYLES),
+                       "q_palette": tuple(QUESTION_PALETTES), "q_layout":tuple(QUESTION_LAYOUTS), "q_weight": ("bold","normal"),
+                       "q_align": ("left","center"), "q_animation": ("pulse","orbit","glow","drift","spark")}
             if v in allowed[key]:
                 s[key] = v
         elif key in ("q_title","q_brand","q_caption","q_custom"):
@@ -547,8 +549,12 @@ def sanitize(raw):
                 s[key] = sorted({norm_time(t) for t in v if norm_time(t)})[:8]
         elif key == "q_genres":
             if isinstance(v, list):
-                genres = [g for g in ("love", "deep", "music", "dream") if g in v]
+                genres = [g for g in QUESTION_GENRES if g in v]
                 if genres:
+                    # Expand the old all-genres selection once; keep narrower
+                    # selections and deliberate edits after the upgrade.
+                    if raw.get("q_catalog_version") != 2 and set(genres)=={"love","deep","music","dream"}:
+                        genres=list(QUESTION_GENRES)
                     s[key] = genres
         elif key == "test_channel":
             if isinstance(v, str):

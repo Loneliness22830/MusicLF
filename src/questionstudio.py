@@ -20,7 +20,7 @@ def _values(s=None):
 
 def _state(schema=False):
     s = A.load()
-    out = {"ok": True, "values": _values(s)}
+    out = {"ok": True, "values": _values(s), "stats": Q.statistics(s,A.load_state().get("q_state",{}))}
     if schema:
         cards = []
         for i, card in enumerate(SS.question_cards(s)):
@@ -54,7 +54,7 @@ def _patch(data):
                     _REVISIONS[k] = revision
         else:
             s = A.load()
-    return {"ok":True,"values":_values(s)}
+    return {"ok":True,"values":_values(s),"stats":Q.statistics(s,A.load_state().get("q_state",{}))}
 
 
 def handle(data):
@@ -64,9 +64,14 @@ def handle(data):
             return _state(schema=True)
         if op == "patch":
             return _patch(data)
+        if op == "stats":
+            return {"ok":True,"stats":Q.statistics(A.load(),A.load_state().get("q_state",{}))}
         if op == "preview":
             # Snapshot as saved, no state/rotation consumption and no network send.
-            return Q.preview(A.load(), data.get("text"), data.get("genre"), data.get("style_key"))
+            s=A.load()
+            r=Q.preview(s,data.get("text"),data.get("genre"),data.get("style_key"))
+            r["stats"]=Q.statistics(s,A.load_state().get("q_state",{}))
+            return r
         if op == "act" and data.get("a") in _ACTIONS:
             r = SS.action(data["a"], data)
             return dict(_state(), **r)

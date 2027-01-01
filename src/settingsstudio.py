@@ -126,7 +126,7 @@ def question_cards(settings=None):
              ]),
              card("Джерело та генерація питань", "Вибери спосіб добору й жанри. Список можна доповнювати своїми питаннями.", fields=[
                  f("q_source", "seg", "Джерело", options=opts({"cycle":"Бібліотека без повторів","random":"Випадкове","custom":"Лише власні","mixed":"Бібліотека + власні"})),
-                 f("q_genres", "multi", "Жанри", show="q_source~cycle,random,mixed", options=opts(questions.GENRES)),
+                 f("q_genres", "multi", "Жанри", show="q_source~cycle,random,mixed", options=opts({g:f"{name} ({questions.GENRE_COUNTS[g]})" for g,name in questions.GENRES.items()})),
                  f("q_custom", "area", "Власні питання", "Кожне з нового рядка, до 300 запитань.", rows=5, show="q_source~custom,mixed"),
              ]),
              card("Формат і розмір", "Фото має вибраний розмір; GIF до 720 пікселів за довшою стороною; стікер — 512×512 із прозорими кутами.", fields=[
@@ -141,7 +141,7 @@ def question_cards(settings=None):
              ]),
              card("Оформлення картки", "Обери стиль, палітру, власне тло та деталі. Зміни видно в попередньому перегляді.", custom="qbg", fields=[
                  f("q_style","seg","Стиль",show="q_format~photo,gif,sticker",options=opts(QD.STYLES)),
-                 f("q_palette","seg","Палітра",show="q_format~photo,gif,sticker",options=opts({"preset":"Палітра стилю","theme":"Акцент програми","custom":"Власні кольори"})),
+                 f("q_palette","seg","Палітра",show="q_format~photo,gif,sticker",options=opts(QD.PALETTES)),
                  f("q_bg_color","text","Колір тла (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
                  f("q_text_color","text","Колір тексту (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
                  f("q_accent","text","Акцент (#RRGGBB)",show="q_format~photo,gif,sticker&q_palette=custom"),
@@ -151,6 +151,7 @@ def question_cards(settings=None):
                  f("q_decor","range","Інтенсивність декоративних елементів",min=0,max=100,step=5,unit="%",show="q_format~photo,gif,sticker"),
              ]),
              card("Текст, заголовок і підпис", "Розмір шрифту підлаштовується під довжину питання; власний текст можна редагувати перед відправленням.", fields=[
+                 f("q_layout","seg","Компонування",show="q_format~photo,gif,sticker",options=opts(QD.LAYOUTS)),
                  f("q_align","seg","Вирівнювання",show="q_format~photo,gif,sticker",options=opts({"left":"Ліворуч","center":"По центру"})),
                  f("q_weight","seg","Шрифт",show="q_format~photo,gif,sticker",options=opts({"bold":"Жирний","normal":"Звичайний"})),
                  f("q_font_scale","range","Розмір тексту",min=70,max=140,step=5,unit="%",show="q_format~photo,gif,sticker"),

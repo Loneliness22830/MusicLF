@@ -14,10 +14,42 @@ BG_FILE = BASE / "question_bg.jpg"
 FORMATS = {"text": "Текст", "photo": "Фото", "gif": "GIF-анімація", "sticker": "Стікер WebP"}
 SIZES = {"square720": (720, 720), "square1080": (1080, 1080), "portrait": (1080, 1350),
          "story": (1080, 1920), "landscape": (1280, 720), "wide": (1920, 1080), "custom": None}
-STYLES = {"classic": "Класика", "neon": "Неон", "minimal": "Мінімалізм", "vinyl": "Музичний вініл",
-          "paper": "Світла листівка", "random": "Випадковий стиль"}
-ANIMATIONS = {"pulse": "М’яке дихання", "orbit": "Рух акцентів", "glow": "Пульс кольору"}
-GENRES = {"love": "Кохання", "deep": "Роздуми", "music": "Музика", "dream": "Мрії", "custom": "Власне питання"}
+from questioncatalog import STYLES, PALETTES, LAYOUTS, GENRE_NAMES as GENRES
+
+ANIMATIONS = {"pulse": "М’яке дихання", "orbit": "Рух акцентів", "glow": "Пульс кольору",
+              "drift":"Плавне зміщення","spark":"Мерехтіння"}
+# Presets define background, main text, accent. All have strong readable contrast.
+STYLE_COLORS = {
+    "classic":((15,16,28),(250,249,255),(124,92,255)),
+    "neon":((15,16,28),(250,249,255),(201,72,255)),
+    "minimal":((15,16,28),(250,249,255),(80,155,225)),
+    "vinyl":((15,16,28),(250,249,255),(55,201,205)),
+    "paper":((248,242,231),(28,29,38),(145,87,54)),
+    "aurora":((12,26,42),(235,255,250),(78,220,173)),
+    "moon":((14,18,40),(240,244,255),(145,169,238)),
+    "sunset":((40,23,43),(255,239,222),(255,150,98)),
+    "ocean":((6,32,49),(226,250,252),(51,181,215)),
+    "cassette":((33,29,27),(251,237,216),(226,134,73)),
+    "editorial":((246,246,240),(30,38,45),(39,100,123)),
+    "grid":((11,23,29),(235,250,248),(91,213,177)),
+    "botanical":((233,241,226),(27,52,39),(67,119,78)),
+    "rose":((55,23,43),(255,237,243),(239,137,174)),
+    "noir":((17,17,21),(246,245,240),(160,164,178)),
+    "cosmic":((18,14,43),(239,237,255),(170,119,248)),
+    "wave":((14,23,43),(236,246,255),(82,190,243)),
+    "polaroid":((252,243,229),(47,42,37),(172,102,75)),
+}
+PALETTE_COLORS = {
+    "midnight":((18,19,42),(243,240,255),(138,115,255)),
+    "sunrise":((59,29,34),(255,242,223),(255,174,99)),
+    "pastel":((245,230,246),(42,35,61),(151,89,167)),
+    "mono":((24,25,28),(245,245,244),(176,178,184)),
+    "sea":((11,45,56),(234,255,252),(53,208,204)),
+    "forest":((17,43,31),(241,249,229),(125,199,112)),
+    "berry":((53,21,45),(255,235,245),(240,116,176)),
+    "gold":((35,29,19),(251,242,220),(222,177,83)),
+    "ice":((222,240,248),(25,51,75),(61,131,192)),
+}
 EXT = {"photo": "png", "gif": "gif", "sticker": "webp"}
 # The outer cutout and frame share one rounded geometry. The frame is inset
 # far enough to remain on fully opaque pixels, including all four corners.
@@ -90,23 +122,21 @@ def _wrap(draw, text, fnt, width):
 
 def _text_color(s, style, acc):
     palette = s.get("q_palette", "preset")
-    light = style == "paper"
-    background = (248, 242, 231) if light else (15, 16, 28)
-    ink = (28, 29, 38) if light else (250, 249, 255)
+    background,ink,standard=STYLE_COLORS.get(style,STYLE_COLORS["classic"])
     if palette == "custom":
         return _rgb(s.get("q_bg_color"), background), _rgb(s.get("q_text_color"), ink), _rgb(s.get("q_accent"), acc)
     if palette == "theme":
-        return background, ink, _rgb(s.get("accent"), acc)
-    return background, ink, {"classic": (124,92,255), "neon": (201,72,255), "minimal": (80,155,225),
-                             "vinyl": (55,201,205), "paper": (145,87,54)}.get(style, acc)
+        return background, ink, _rgb(s.get("accent"), standard)
+    return PALETTE_COLORS.get(palette,(background,ink,standard))
 
 
 def _base(s, style, w, h):
     from PIL import Image, ImageOps
 
     bg, ink, acc = _text_color(s, style, (124,92,255))
-    if style in ("classic", "neon", "vinyl"):
-        base = _gradient(w, h, _mix(bg, acc, .28 if style == "neon" else .20), bg)
+    if style in ("classic","neon","vinyl","aurora","moon","sunset","ocean","rose","cosmic","wave","noir"):
+        strength=.28 if style in ("neon","aurora","sunset") else .20
+        base = _gradient(w, h, _mix(bg, acc, strength), bg)
     else:
         base = Image.new("RGB", (w, h), bg)
     if s.get("q_use_bg"):
@@ -127,8 +157,17 @@ def _decor(base, style, acc, bg, s, progress=0.0, sticker=False):
     power=int(s.get("q_decor",75))/100
     anim=s.get("q_animation","pulse")
     phase=math.pi*2*progress
-    pulse=(.5+.5*math.sin(phase)) if anim in ("pulse","glow") else .5
-    shift=int(m*.07*math.sin(phase)) if anim=="orbit" else 0
+    pulse=(.5+.5*math.sin(phase)) if anim=="pulse" else (
+        (.5+.5*math.sin(phase))**2 if anim=="glow" else (
+        .25+.75*(.5+.5*math.sin(phase*3))**4 if anim=="spark" else .5))
+    shift=int(m*(.035 if anim=="drift" else .07)*math.sin(phase)) if anim in ("orbit","drift") else 0
+    # Lightweight deterministic ornaments. Keep text as a separate upper layer.
+    def ink(alpha):
+        return (*acc,max(0,min(255,int(alpha*power))))
+    def stroke(points,alpha=100,width=thickness):
+        d.line([(round(x),round(y)) for x,y in points],fill=ink(alpha),width=width)
+    def arc(box,start,end,alpha=90,width=thickness):
+        d.arc(tuple(round(v) for v in box),start,end,fill=ink(alpha),width=width)
     if style == "neon":
         for i in range(4):
             k=int(m*(.12+i*.045));r=int(m*(.39+i*.06))
@@ -148,6 +187,95 @@ def _decor(base, style, acc, bg, s, progress=0.0, sticker=False):
         d.text((w-int(m*.25),int(h*.035)),"“",font=font(int(m*.19),True),fill=(*acc,int((65+45*pulse)*power)))
     elif style == "minimal":
         d.rounded_rectangle((int(w*.09),int(h*.11),int(w*.09+m*.09),int(h*.11+m*.008)),radius=2,fill=(*acc,int(210*power)))
+    elif style == "aurora":
+        for j in range(6):
+            points=[(w*i/40,h*.10+m*.055*j+m*.085*math.sin(i/40*math.tau+phase*.15+j*.32)+shift*.3) for i in range(41)]
+            stroke(points,28+j*9,max(1,thickness*2))
+    elif style == "moon":
+        x=w-m*.19+shift;y=m*.14;r=m*.075
+        d.ellipse((x-r,y-r,x+r,y+r),fill=ink(105+35*pulse))
+        d.ellipse((x-r*.40,y-r*1.15,x+r*1.15,y+r*.42),fill=(*bg,255))
+        for i in range(9):
+            x=w*(.45+((i*37)%49)/100);y=m*(.08+((i*19)%24)/100)
+            if i%2: stroke([(x-m*.006,y),(x+m*.006,y)],70)
+            stroke([(x,y-m*.006),(x,y+m*.006)],75)
+    elif style == "sunset":
+        x=w-m*.19+shift;y=m*.16;r=m*.10
+        d.ellipse((x-r,y-r,x+r,y+r),fill=ink(50+50*pulse))
+        for i in range(5):
+            y=h-m*(.075+i*.035)
+            stroke([(m*.06,y),(w-m*.06,y)],35+i*7)
+    elif style == "ocean":
+        for j in range(5):
+            pts=[(w*i/50,h-m*.09-j*m*.035+math.sin(i/50*math.tau*1.4+j*.55+phase*.12)*m*.022) for i in range(51)]
+            stroke(pts,43+j*12)
+    elif style == "cassette":
+        x=w-m*.17;y=m*.14;r=m*.049
+        for xx in (x-r*1.45,x+r*1.45):
+            d.ellipse((xx-r,y-r,xx+r,y+r),outline=ink(120),width=thickness)
+            d.ellipse((xx-r*.28,y-r*.28,xx+r*.28,y+r*.28),fill=ink(110))
+            for i in range(6):
+                a=phase+i*math.tau/6
+                stroke([(xx+math.cos(a)*r*.42,y+math.sin(a)*r*.42),(xx+math.cos(a)*r*.85,y+math.sin(a)*r*.85)],92)
+        stroke([(m*.07,h-m*.08),(w-m*.07,h-m*.08)],65)
+    elif style == "editorial":
+        d.rectangle((m*.07,m*.075,m*.085,m*.19),fill=ink(180))
+        stroke([(m*.10,m*.085),(w-m*.09,m*.085)],100)
+        stroke([(m*.09,h-m*.075),(w-m*.09,h-m*.075)],85)
+        for i in range(4):
+            d.rectangle((w-m*(.09+i*.022),m*.11,w-m*(.078+i*.022),m*.14),fill=ink(80+i*20))
+    elif style == "grid":
+        step=max(8,int(m*.055));x0=int(w*.58)
+        for x in range(x0,w,step):stroke([(x,m*.065),(x,h-m*.065)],25)
+        for y in range(int(m*.065),h,step):stroke([(x0,y),(w-m*.065,y)],25)
+        for j in range(4):
+            x=w-m*.09-j*m*.07; y=m*.13+shift*.3
+            stroke([(x-m*.012,y),(x+m*.012,y)],90)
+            stroke([(x,y-m*.012),(x,y+m*.012)],90)
+    elif style == "botanical":
+        for j in range(2):
+            x=w-m*(.12+j*.045);y=m*.045
+            pts=[(x-m*.15*i/20,y+m*.32*i/20) for i in range(21)]
+            stroke(pts,100)
+            for i in range(1,5):
+                xx=x-m*.15*i/5;yy=y+m*.32*i/5
+                d.ellipse((xx-m*.046,yy-m*.023,xx+m*.008,yy+m*.020),fill=ink(42+j*13))
+                d.ellipse((xx,yy-m*.035,xx+m*.049,yy+m*.008),outline=ink(80),width=thickness)
+    elif style == "rose":
+        for i in range(5):
+            x=w-m*.10; y=m*.02
+            r=m*(.18+i*.085)
+            arc((x-r,y-r,x+r,y+r),35,196,65+i*9)
+        for i in range(3):
+            stroke([(m*.07,h-m*(.09+i*.016)),(m*.19+i*m*.04,h-m*(.09+i*.016))],80)
+    elif style == "noir":
+        d.polygon([(w*.70,0),(w,0),(w,h*.50)],fill=ink(25))
+        d.polygon([(0,h*.74),(0,h),(w*.27,h)],fill=ink(15))
+        stroke([(m*.075,m*.075),(m*.19,m*.075)],160,width=max(2,thickness*2))
+    elif style == "cosmic":
+        for i in range(18):
+            x=w*(.12+((i*37)%79)/100);y=m*(.075+((i*53)%28)/100)
+            r=m*(.0025+(i%3)*.0015)
+            d.ellipse((x-r,y-r,x+r,y+r),fill=ink(45+(i%4)*18+25*pulse))
+        x=w-m*.17+shift;y=m*.16
+        for i in range(3):
+            r=m*(.08+i*.035)
+            d.ellipse((x-r,y-r*.45,x+r,y+r*.45),outline=ink(64+i*10),width=thickness)
+    elif style == "wave":
+        x0=m*.075;span=w-2*x0;y=h-m*.12
+        for j in range(3):
+            pts=[]
+            for i in range(81):
+                t=i/80;envelope=math.sin(math.pi*t)
+                amp=m*.034*(.6+.35*pulse)
+                pts.append((x0+span*t,y+j*m*.016+amp*envelope*math.sin(t*math.tau*3+phase+j*.5)))
+            stroke(pts,65+j*18)
+    elif style == "polaroid":
+        f=m*.075;z=m*.06
+        for x, y, sx, sy in ((f,f,1,1),(w-f,f,-1,1),(f,h-f,1,-1),(w-f,h-f,-1,-1)):
+            stroke([(x+sx*z,y),(x,y),(x,y+sy*z)],105)
+        for i in range(3):
+            d.ellipse((w-m*.20+i*m*.035,m*.085,w-m*.19+i*m*.035,m*.095),fill=ink(90))
     if s.get("q_border",True):
         edge=STICKER_INSET+STICKER_FRAME_GAP if sticker else int(m*.025)
         radius=STICKER_RADIUS-STICKER_FRAME_GAP if sticker else int(m*.04)
@@ -156,7 +284,7 @@ def _decor(base, style, acc, bg, s, progress=0.0, sticker=False):
     return Image.alpha_composite(canvas,deco)
 
 
-def _layout_text(w,h,genre,text,s,ink,acc):
+def _layout_text(w,h,genre,text,s,ink,acc,bg):
     from PIL import Image, ImageDraw
     m=min(w,h);pad=max(12,int(m*(s.get("q_margin",9)/100)))
     layer=Image.new("RGBA",(w,h));d=ImageDraw.Draw(layer)
@@ -168,12 +296,13 @@ def _layout_text(w,h,genre,text,s,ink,acc):
     brand=brand if s.get("q_footer",True) else ""
     centered=s.get("q_align","left")=="center"
     bold=s.get("q_weight","bold")=="bold"
-    def draw_line(line, y, fnt, color):
-        x=(w-d.textlength(line,font=fnt))/2 if centered else pad
+    layout=s.get("q_layout","balanced")
+    def draw_line(line, y, fnt, color, left=pad):
+        x=(w-d.textlength(line,font=fnt))/2 if centered else left
         d.text((round(x),round(y)),line,font=fnt,fill=color)
     top=pad+int(h*.06);bottom=h-pad
     if heading:
-        hs=max(10,int(m*.034));hf=font(hs,True)
+        hs=max(10,int(m*(.045 if layout=="headline" else .034)));hf=font(hs,True)
         while hs>10 and d.textlength(heading,font=hf)>box_width:
             hs-=1;hf=font(hs,True)
         if d.textlength(heading,font=hf)>box_width:
@@ -192,20 +321,31 @@ def _layout_text(w,h,genre,text,s,ink,acc):
         bottom-=int(bs*1.6)+int(m*.035)
     # Adaptive size: preserves all question words on portrait, landscape and stickers.
     body=text.strip()
-    size=max(12,int(m*.069*s.get("q_font_scale",100)/100))
-    limit=max(14,bottom-top)
+    size=max(12,int(m*(.084 if layout=="headline" else .069)*s.get("q_font_scale",100)/100))
+    panel_gap=min(max(10,int(m*.035)),max(0,(bottom-top)//10)) if layout=="panel" else 0
+    body_pad=pad+panel_gap
+    body_width=w-body_pad*2
+    limit=max(14,bottom-top-panel_gap*2)
     while True:
         bf=font(size,bold)
-        lines=_wrap(d,body,bf,box_width)
+        lines=_wrap(d,body,bf,body_width)
         line_height=max(1,int(size*1.33))
         if len(lines)*line_height<=limit or size<=11:
             break
         size-=max(1,int(m*.003))
     if len(lines)*line_height>limit:
         raise ValueError("Питання не вміщується: скороти текст або збільш розмір картки.")
-    y=top+(limit-len(lines)*line_height)/2
+    height=len(lines)*line_height
+    free=max(0,limit-height)
+    fraction=0 if layout=="top" else 1 if layout=="bottom" else .35 if layout=="headline" else .5
+    y=top+panel_gap+free*fraction
+    if layout=="panel":
+        panel_fill=_mix(bg,acc,.10)
+        d.rounded_rectangle((pad,round(y-panel_gap),w-pad-1,round(y+height+panel_gap-1)),
+                            radius=max(6,int(m*.027)),fill=(*panel_fill,222),
+                            outline=(*acc,90),width=max(1,int(m*.003)))
     for line in lines:
-        draw_line(line,y,bf,(*ink,255))
+        draw_line(line,y,bf,(*ink,255),body_pad)
         y+=line_height
     return layer
 
@@ -239,7 +379,7 @@ def render(genre, text, settings, fmt=None):
     if style not in STYLES:
         style="classic"
     base,bg,ink,acc=_base(settings,style,w,h)
-    text_layer=_layout_text(w,h,genre,text,settings,ink,acc)
+    text_layer=_layout_text(w,h,genre,text,settings,ink,acc,bg)
     def frame(frac):
         return Image.alpha_composite(_decor(base,style,acc,bg,settings,frac,sticker=fmt=="sticker"),text_layer)
     im=frame(0)

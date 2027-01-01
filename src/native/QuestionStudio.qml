@@ -7,6 +7,8 @@ Item {
     objectName: "questionStudioPage"
     property bool liveEdits: true
     property var cards: []
+    property var stats: null
+    property bool statsLoading: false
     property var vals: null
     property var defs: ({})
     property var live: null
@@ -66,13 +68,20 @@ Item {
         }
     }
     function keep(name,value) { got=Object.assign({},got,{[name]:value}) }
+    function takeStats(r) { if(r && r.stats)stats=r.stats }
+    function refreshStats() {
+        if(statsLoading || !vals || pendingWrites || doing || !App.foreground)return
+        const rev=generation
+        statsLoading=true
+        App.call("qd",{op:"stats"},r=>{statsLoading=false;if(rev===generation && !pendingWrites && !doing)takeStats(r)})
+    }
     function listen() {
         if (initialLoading || pendingWrites) return
         initialLoading=true
         App.call("qd",{op:"state"},r=>{
             initialLoading=false
             if (!r.ok) { error=r.msg || "Не вдалося відкрити конструктор.";return }
-            vals=r.values;defs=r.defaults;live=r.extra;cards=r.cards
+            vals=r.values;defs=r.defaults;live=r.extra;cards=r.cards;takeStats(r)
             invalidate()
         })
     }
@@ -119,6 +128,7 @@ Item {
         rendering=true
         App.call("qd",data,r=>{
             rendering=false
+            if(rev===generation && !pendingWrites)takeStats(r)
             if(rev===generation && !pendingWrites && !doing && !hasInvalid) {
                 if(r.ok){
                     result=r;renderedGeneration=rev;genre=r.genre
@@ -145,6 +155,7 @@ Item {
         App.call("qd",Object.assign({op:"act",a:a},data||{}),r=>{
             doing=""
             if(r.values)vals=r.values
+            takeStats(r)
             if(r.ok && a==="q_now"){result=null;sampleNext=true;manualDraft=false;randomKey=""}
             if(r.ok && done)done(r,q)
             if(!r.ok) error=r.msg || "Дію не виконано."
@@ -158,11 +169,12 @@ Item {
         function onQuestionSaved(r) {
             if(!q.vals) {q.listen();return}
             if(r.values)q.vals=r.values
+            q.takeStats(r)
             q.invalidate()
             if(!r.ok)q.error=r.msg || "Зміни не збережено."
         }
         function onForegroundChanged() {
-            if(App.foreground && q.vals && (q.pending || !expire.running))q.invalidate()
+            if(App.foreground && q.vals){q.refreshStats();if(q.pending || !expire.running)q.invalidate()}
         }
     }
     Connections {
@@ -183,6 +195,7 @@ Item {
         onTriggered:q.render()
     }
     Timer { id:expire;interval:840000;onTriggered:q.invalidate() }
+    Timer { interval:20000;repeat:true;running:App.foreground && !!q.vals;onTriggered:q.refreshStats() }
 
     Head {
         x:q.gutter;y:q.compact?12:18;width:q.available
@@ -194,11 +207,56 @@ Item {
         id: layout
         x:q.gutter;y:q.compact?84:94;width:q.available;height:Math.max(0,q.height-y-18)
         color:"transparent"
+        Card {
+            id:statsCard
+            objectName:"qLibraryStats"
+            width:parent.width-q.rightWidth-q.gap
+            height:statsContent.implicitHeight+16
+            radius:Theme.r(12)
+            Column {
+                id:statsContent
+                x:10;y:8;width:parent.width-20;spacing:q.compact?4:6
+                Row {
+                    width:parent.width;spacing:8
+                    Repeater {
+                        model:[
+                            {label:"У БІБЛІОТЕЦІ", value:q.stats?q.stats.total:"—"},
+                            {label:"ВИКОРИСТАНО З БАЗИ",value:q.stats?q.stats.used:"—"},
+                            {label:"ВИБРАНО",value:q.stats?q.stats.selected:"—"}
+                        ]
+                        Column {
+                            required property var modelData
+                            width:(parent.width-16)/3
+                            spacing:2
+                            Txt {width:parent.width;text: modelData.label;font.pixelSize:10;color:Theme.muted;font.weight:600}
+                            Txt {width:parent.width;text:String(modelData.value);font.pixelSize:q.compact?21:26;font.weight:700;color:Theme.text}
+                        }
+                    }
+                }
+                Txt {
+                    width:parent.width
+                    text:q.stats ? (q.stats.random?"Випадковий добір":"Поточне коло")+": "+q.stats.cycle_used+" / "+q.stats.selected+" · "+q.stats.remaining+" залишилось у колі" : "Завантажую статистику…"
+                    font.pixelSize:11;color:Theme.text2;wrapMode:Text.Wrap
+                }
+                Rectangle {
+                    width:parent.width;height:4;radius:2;color:Theme.line
+                    Rectangle {height:parent.height;radius:2;color:Theme.accent;width:parent.width*(q.stats&&q.stats.selected?Math.min(1,q.stats.cycle_used/q.stats.selected):0)}
+                }
+                Txt {
+                    width:parent.width;text:q.stats?"Із вибраних уже використано: "+q.stats.selected_used+" · Надіслано з оновлення: "+q.stats.sent_since_upgrade:""
+                    font.pixelSize:11;color:Theme.muted;wrapMode:Text.Wrap
+                }
+                Txt {
+                    width:parent.width;text:(q.stats?q.stats.genres+" жанрів. ":"")+"Враховано відому історію: попередні завершені кола не зберігались. Прев’ю не рахується."
+                    font.pixelSize:10;color:Theme.muted;wrapMode:Text.Wrap;lineHeight:1
+                }
+            }
+        }
         Flickable {
             id:left
             enabled:!q.doing
             objectName:"qSettingsScroll"
-            width:parent.width-q.rightWidth-q.gap; height:parent.height
+            y:statsCard.height+10;width:parent.width-q.rightWidth-q.gap; height:Math.max(0,parent.height-y)
             clip:true;contentHeight:form.height+12;boundsBehavior:Flickable.StopAtBounds
             Column {
                 id:form;width:left.width-5;spacing:12

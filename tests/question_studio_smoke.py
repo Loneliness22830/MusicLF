@@ -1,5 +1,7 @@
 """Daily question templates, exact preview sending, no accidental public schedule; no live Telegram."""
 import io
+import json
+import hashlib
 import os
 import sys
 import tempfile
@@ -34,6 +36,91 @@ def run(folder):
     import bridge
     assert A.sanitize({"q_image":False})["q_format"]=="text"
     assert A.sanitize({"q_target":"both"})["q_target"]=="both"
+    # Exact old prefix, including legacy IDs, stays unchanged. Expansion is
+    # deterministic, unique, grammatical question text, and all genres have content.
+    assert Q.LEGACY_SIZE==1558 and len(Q.QUESTIONS)>=8300 and len(Q.GENRES)==14
+    assert hashlib.sha256(json.dumps(Q.QUESTIONS[:Q.LEGACY_SIZE],ensure_ascii=False).encode()).hexdigest()=="9597d83d603270fbca2cba27a4bca7a1b4efcc4ef5ee9cdf3c82bf506f6b0a35"
+    assert len({Q._norm_text(q) for _,q in Q.QUESTIONS})==len(Q.QUESTIONS)
+    assert all(1<=len(q)<=500 for _,q in Q.QUESTIONS) and all(q.endswith("?") for _,q in Q.QUESTIONS[Q.LEGACY_SIZE:])
+    assert all(Q.GENRE_COUNTS[g]>=300 for g in Q.GENRES)
+    assert set(A.sanitize({"q_genres":["love","deep","music","dream"]})["q_genres"])==set(Q.GENRES)
+    assert A.sanitize({"q_genres":["love"]})["q_genres"]==["love"]
+    assert A.sanitize({"q_genres":["love","deep","music","dream"],"q_catalog_version":2})["q_genres"]==["love","deep","music","dream"]
+    assert len(D.STYLES)-1==18 and len(D.PALETTES)==12 and len(D.LAYOUTS)==5 and len(D.ANIMATIONS)==5
+    for key,options in (("q_style",D.STYLES),("q_palette",D.PALETTES),("q_layout",D.LAYOUTS),("q_animation",D.ANIMATIONS)):
+        for value in options: assert A.sanitize({key:value})[key]==value
+    # Migration keeps known prior use and does not mutate preview state.
+    legacy={"n":1558,"seed":123,"used":[0,1,2]}
+    options={"q_source":"cycle","q_genres":["love"]}
+    stats=Q.statistics(options,legacy)
+    assert stats["total"]==len(Q.QUESTIONS) and stats["used"]==3 and stats["cycle_used"]==3
+    assert stats["remaining"]==stats["selected"]-3
+    expected={Q._id(*Q.QUESTIONS[i]) for i in (0,1,2)}
+    assert Q._rotation(legacy,options)[0]==expected
+    # Inspect the complete candidate pool, not a probabilistic single draw.
+    original_choice=Q.random.choice
+    def checked_choice(rows):
+        assert all(Q._canonical(*pair) not in expected for pair in rows)
+        return rows[0]
+    try:
+        Q.random.choice=checked_choice
+        Q.pick_question(options,legacy,preview=True)
+    finally:
+        Q.random.choice=original_choice
+    # Old mixed mode stored stable IDs and had no numeric catalogue length.
+    mixed={"q_source":"mixed","q_genres":["love"],"q_custom":"Унікальне власне питання?\nДруге власне питання?"}
+    mixed_ids={Q._id(*Q.QUESTIONS[0]),Q._id("custom","Унікальне власне питання?")}
+    mixed_old={"source":"mixed","used_ids":sorted(mixed_ids)}
+    assert Q._rotation(mixed_old,mixed)[0]==mixed_ids
+    assert Q.statistics(mixed,mixed_old)["selected_used"]==2
+    try:
+        Q.random.choice=lambda rows: next(pair for pair in rows if Q._canonical(*pair) not in mixed_ids)
+        chosen=Q.pick_question(mixed,mixed_old)
+        assert Q._canonical(*chosen[:2]) not in mixed_ids
+        assert Q.statistics(mixed,chosen[2])["selected_used"]==3
+    finally:
+        Q.random.choice=original_choice
+    g,question,same=Q.pick_question(options,legacy,preview=True)
+    assert same==legacy and Q._canonical(g,question) not in Q._LEGACY_IDS[:3]
+    g,question,updated=Q.pick_question(options,legacy)
+    assert Q.statistics(options,updated)["used"]==4 and Q.statistics(options,updated)["sent_since_upgrade"]==1
+    # Every item remains unique for a complete selected round; on round rollover
+    # cumulative use remains, and another genre's usage is not discarded.
+    options={"q_source":"cycle","q_genres":["friendship"]}
+    selection=Q.choices(options)
+    seen=set()
+    state=updated
+    for g,qtext in selection:
+        picked,txt,state=Q.pick_question(options,state)
+        uid=Q._canonical(picked,txt)
+        assert uid not in seen
+        seen.add(uid)
+    stats=Q.statistics(options,state)
+    assert stats["remaining"]==0 and stats["selected_used"]==len(selection)
+    new,txt,rolled=Q.pick_question(options,state)
+    assert Q.statistics(options,rolled)["cycle_used"]==1
+    assert Q.statistics(options,rolled)["selected_used"]==len(selection)
+    assert Q.statistics({"q_source":"cycle","q_genres":["love"]},rolled)["cycle_used"]==4
+    assert Q.statistics(options,rolled)["sent_since_upgrade"]==len(selection)+2
+    # Verified repeated delivery counts as an additional send, not a new unique library question.
+    repeated=Q._mark_preview(options,rolled,new,txt)
+    assert Q.statistics(options,repeated)["used"]==Q.statistics(options,rolled)["used"]
+    assert Q.statistics(options,repeated)["sent_since_upgrade"]==Q.statistics(options,rolled)["sent_since_upgrade"]+1
+    # Random mode tracks delivery even though it is permitted to repeat.
+    random_options=dict(options,q_source="random")
+    g,txt,rnd=Q.pick_question(random_options,legacy)
+    assert Q.statistics(random_options,rnd)["sent_since_upgrade"]==1
+    # Custom/mixed statistics remain distinct from the built-in catalogue.
+    custom={"q_source":"custom","q_custom":"Унікальне власне питання?\nДругий власний варіант?"}
+    g,txt,custom_state=Q.pick_question(custom,{})
+    c=Q.statistics(custom,custom_state)
+    assert c["selected"]==2 and c["selected_used"]==1 and c["used"]==0
+    # A recent scenario variant is spaced away where another family is available.
+    samples=[pair for pair in Q.QUESTIONS if pair[0]=="night" and pair in Q._FAMILY_IDS]
+    family=Q._FAMILY_IDS[samples[0]]
+    recent={"v":2,"recent_families":[family],"used_ids":[],"seen_ids":[]}
+    pick=Q.pick_question({"q_source":"cycle","q_genres":["night"]},recent,preview=True)
+    assert Q._FAMILY_IDS.get(pick[:2])!=family
     botconfig.token=lambda:"test-token"
     botconfig.target_channel=lambda x:"@main_test_channel" if x=="main" else "@staging_test_channel"
     botconfig.test_channel=lambda:"@staging_test_channel"
@@ -63,6 +150,20 @@ def run(folder):
     im=Image.open(io.BytesIO(r["data"]))
     assert im.size==(512,512) and im.mode=="RGBA" and im.getpixel((0,0))[3]==0 and len(r["data"])<512*1024
 
+    # All palette/layout variants render visibly different payloads and retain valid alpha borders.
+    for key,options in (("q_palette",D.PALETTES),("q_layout",D.LAYOUTS)):
+        hashes=set()
+        for value in options:
+            cfg=dict(s,q_format="sticker",q_style="neon",accent="#E34A25",q_bg_color="#0D3456",q_text_color="#FFFFFF",q_accent="#DDEE21")
+            cfg[key]=value
+            r=D.render("night","Яка музика підходить до тихої ночі?",cfg)
+            im=Image.open(io.BytesIO(r["data"]))
+            assert im.size==(512,512) and im.mode=="RGBA"
+            hashes.add(hashlib.sha256(r["data"]).hexdigest())
+        assert len(hashes)==len(options),(key,len(hashes),len(options))
+    for animation in D.ANIMATIONS:
+        r=D.render("music","Який трек обереш?",dict(s,q_format="gif",q_style="wave",q_animation=animation,q_size="square720",q_gif_seconds=2,q_gif_fps=4))
+        im=Image.open(io.BytesIO(r["data"]));assert im.n_frames==8
     # Every point of the rounded sticker frame must sit within the opaque
     # cutout. Compare the decoded WebP with the border disabled on all styles;
     # all four curves and straight sides must be visibly present, not clipped.
@@ -174,6 +275,10 @@ def run(folder):
     try:
         until(lambda:js("pages.item && pages.item.vals && pages.item.current"))
         assert js("App.info.pages.some(p=>p.key==='questions')")
+        assert js("pages.item.stats.total")==len(Q.QUESTIONS)
+        assert js("pages.item.stats.genres")==14
+        assert visual_find(win.contentItem(),"qLibraryStats").isVisible()
+        initial_sends=js("pages.item.stats.sent_since_upgrade")
         before=len(calls)
         state_before=A.load_state()
         until(lambda:visual_find(win.contentItem(),"qPreviewImage").property("ready"))
@@ -202,6 +307,7 @@ def run(folder):
         until(lambda:js("pages.item.current && pages.item.result.text==='Оновлене питання?'"))
         assert js("pages.item.result.id")!=first
         assert len(calls)==before and A.load_state()==state_before
+        assert js("pages.item.stats.sent_since_upgrade")==initial_sends
         # The actual text control refreshes before Enter or focus loss, not just via host.set.
         js('pages.item.jumpToKey("q_title")')
         knob=visual_find(win.contentItem(),"qKnob_q_title")
@@ -260,6 +366,7 @@ def run(folder):
         until(lambda:len(calls)==before+1)
         assert calls[-1][2]==exact
         until(lambda:js("pages.item.current"))
+        assert js("pages.item.stats.sent_since_upgrade")==initial_sends+1
         # New tab and reopen even if last edit had not reached disk.
         js('pages.item.set("q_margin",11);App.go("settings")')
         until(lambda:js("!App.questionBusy"))
@@ -282,7 +389,7 @@ def run(folder):
         send=visual_find(win.contentItem(),"qSend")
         assert send.mapToScene(QPointF(0,send.height())).y() <= win.height()
         assert not warnings,warnings
-        print("OK: 5 templates, sizes, animated GIF, 512 transparent WebP, private/channel/both, explicit schedule & exact preview, live Qt constructor.")
+        print("OK: 8,347 unique questions, legacy rotation, 14 genres, 18 styles, 12 palettes, 5 layouts, 5 animations, exact delivery and live stats.")
     finally:
         backend._pool.waitForDone(4000)
         engine.deleteLater()

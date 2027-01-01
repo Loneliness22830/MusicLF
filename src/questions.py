@@ -9,13 +9,9 @@
 """
 import random
 
-GENRES = {
-    "love": "💞 Романтика",
-    "deep": "🌌 Задуматись",
-    "music": "🎧 Про музику",
-    "dream": "✨ Мрії й легке",
-}
-ICONS = {"love": "💞", "deep": "🌌", "music": "🎧", "dream": "✨"}
+from questioncatalog import GENRES, expansion_rows
+
+ICONS = {k: v.split(" ",1)[0] for k,v in GENRES.items()}
 
 # =====================================================================
 #  Написані вручну
@@ -1046,6 +1042,8 @@ def _build():
         if key not in seen:
             seen.add(key)
             out.append((genre, text))
+            return True
+        return False
 
     for genre, block in (("love", LOVE), ("love", LOVE2), ("deep", DEEP), ("deep", DEEP2), ("music", MUSIC),
                          ("dream", DREAM)):
@@ -1054,15 +1052,24 @@ def _build():
     for genre, pattern, items in TEMPLATES:
         for item in items:
             add(genre, pattern.format(item))
-    return out
+    legacy_size=len(out)
+    # Keep the old 1,558 entries and their indexes exactly unchanged.
+    # Previously published states used indexes into that original prefix.
+    families={}
+    for genre,text,family in expansion_rows():
+        if add(genre,text) and family:
+            families[(genre,text)]=family
+    return out,legacy_size,families
 
 
-QUESTIONS = _build()
+QUESTIONS, LEGACY_SIZE, _FAMILIES = _build()
+GENRE_COUNTS = dict.fromkeys(GENRES,0)
+for _g,_q in QUESTIONS:
+    GENRE_COUNTS[_g]+=1
 
 
 def count(genres=None):
-    genres = set(genres or GENRES)
-    return sum(1 for g, _ in QUESTIONS if g in genres)
+    return sum(GENRE_COUNTS.get(g,0) for g in set(genres or GENRES))
 
 
 def pool(genres=None):
@@ -1078,22 +1085,8 @@ def random_question(genres=None, rnd=None):
 
 
 def next_question(state, genres=None):
-    """Наступне питання без повторів. state — словник (зберігається між запусками):
-    {"seed", "used": [індекси]}. -> (жанр, текст, новий state)."""
-    idx = pool(genres) or list(range(len(QUESTIONS)))
-    # список питань оновився (додано нові) — номери зсунулись, тож починаємо коло заново
-    used = set(state.get("used", [])) if state.get("n") == len(QUESTIONS) else set()
-    free = [i for i in idx if i not in used]
-    seed = state.get("seed") or random.randint(1, 10 ** 9)
-    if not free:  # коло завершено — починаємо нове з іншим порядком
-        used = set()
-        free = idx
-        seed = random.randint(1, 10 ** 9)
-    order = sorted(free, key=lambda i: random.Random(seed * 1_000_003 + i).random())
-    pick = order[0]
-    used.add(pick)
-    g, q = QUESTIONS[pick]
-    return g, q, {"seed": seed, "used": sorted(used), "n": len(QUESTIONS)}
+    """Compatibility entry point for no-repeat selection."""
+    return pick_question({"q_source":"cycle","q_genres":genres},state)
 
 
 def format_message(genre, text):
@@ -1164,6 +1157,38 @@ def _custom(settings):
     return rows
 
 
+def _norm_text(text):
+    return " ".join(str(text).casefold().strip().rstrip("?! .").split())
+
+
+def _id(g,q):
+    return hashlib.sha256((g+"\0"+q).encode()).hexdigest()[:24]
+
+
+# Compute stable IDs once (instead of hashing the complete catalogue at every
+# preview or stats poll). The original library pairs never change identity.
+_LIBRARY_BY_TEXT={_norm_text(q):(_id(g,q),g,q) for g,q in QUESTIONS}
+_LIBRARY_IDS=frozenset(x[0] for x in _LIBRARY_BY_TEXT.values())
+_LEGACY_IDS=tuple(_id(g,q) for g,q in QUESTIONS[:LEGACY_SIZE])
+_LEGACY_INDEX={uid:i for i,uid in enumerate(_LEGACY_IDS)}
+_ID_BY_PAIR={(g,q):_id(g,q) for g,q in QUESTIONS}
+_FAMILY_IDS={pair:hashlib.sha256(family.encode()).hexdigest()[:24] for pair,family in _FAMILIES.items()}
+del _FAMILIES
+
+
+def _recent(state):
+    raw=state.get("recent_families",[]) if isinstance(state,dict) else []
+    return [x for x in raw if isinstance(x,str) and len(x)==24][-12:] if isinstance(raw,list) else []
+
+
+def _canonical(g,q):
+    known=_ID_BY_PAIR.get((g,q))
+    if known:
+        return known
+    row=_LIBRARY_BY_TEXT.get(_norm_text(q))
+    return row[0] if row else _id("custom",q)
+
+
 def choices(settings):
     source=settings.get("q_source","cycle")
     library=[QUESTIONS[i] for i in pool(settings.get("q_genres"))]
@@ -1171,14 +1196,90 @@ def choices(settings):
     if source=="custom":
         if not own:
             raise ValueError("Додай власні питання в налаштуваннях (кожне з нового рядка).")
-        return own
+        return list({_canonical(g,q):(g,q) for g,q in own}.values())
     if source=="mixed":
-        return list(dict.fromkeys(library+own))
+        rows={}
+        for g,q in library+own:
+            rows.setdefault(_canonical(g,q),(g,q))
+        return list(rows.values())
     return library
 
 
-def _id(g,q):
-    return hashlib.sha256((g+"\0"+q).encode()).hexdigest()[:24]
+def _id_set(raw):
+    if not isinstance(raw,(list,tuple,set)):
+        return set()
+    return {x for x in raw if isinstance(x,str) and len(x)==24 and all(c in "0123456789abcdef" for c in x)}
+
+
+def _rotation(state,settings=None):
+    """Translate known legacy indexes to stable IDs; never reset on catalogue
+    expansion, source switching, or selection changes. Completed legacy
+    rounds were never saved, so historical totals are explicitly incomplete."""
+    st=state if isinstance(state,dict) else {}
+    used=_id_set(st.get("used_ids"))
+    seen=_id_set(st.get("seen_ids"))
+    if st.get("v")!=2 and st.get("n")==LEGACY_SIZE:
+        for i in st.get("used",[]) if isinstance(st.get("used"),list) else []:
+            if type(i) is int and 0<=i<LEGACY_SIZE:
+                used.add(_LEGACY_IDS[i])
+    if settings and settings.get("q_source") in ("custom","mixed"):
+        try:
+            for q in _custom(settings):
+                old=_id("custom",q)
+                canon=_canonical("custom",q)
+                if old in used:
+                    used.add(canon)
+                if old in seen:
+                    seen.add(canon)
+        except ValueError:
+            pass
+    seen.update(used)
+    sent=st.get("sent_since_upgrade",0)
+    if type(sent) is not int or sent<0:
+        sent=0
+    return used,seen,sent
+
+
+def _ids(rows):
+    return {_canonical(g,q) for g,q in rows}
+
+
+def _record(settings,state,genre,text,rows=None):
+    used,seen,sent=_rotation(state,settings)
+    if rows is None:
+        try: rows=choices(settings)
+        except ValueError: rows=[]
+    selection=_ids(rows)
+    uid=_canonical(genre,text)
+    # A completed selected pool starts a new round only within that pool.
+    # Other genres remain used if they were already published.
+    if settings.get("q_source","cycle")!="random" and uid in selection and selection and selection<=used:
+        used.difference_update(selection)
+    used.add(uid)
+    seen.add(uid)
+    recent=_recent(state)
+    family=_FAMILY_IDS.get((genre,text))
+    if family:
+        recent=(recent+[family])[-12:]
+    # Legacy mirrors make rollback aware of the known original library usage.
+    return {"v":2,"source":settings.get("q_source","cycle"),"used_ids":sorted(used),
+            "seen_ids":sorted(seen),"sent_since_upgrade":sent+1,"recent_families":recent,
+            "n":LEGACY_SIZE,"used":sorted(_LEGACY_INDEX[i] for i in used if i in _LEGACY_INDEX),
+            "seed":state.get("seed") if isinstance(state,dict) and state.get("seed") else random.randrange(1,10**9)}
+
+
+def statistics(settings,state=None):
+    """Lightweight counts only; no render, network, rotation or writes."""
+    used,seen,sent=_rotation(state,settings)
+    try: rows=choices(settings)
+    except ValueError: rows=[]
+    selected=_ids(rows)
+    cycle=len(selected&used)
+    return {"total":len(QUESTIONS),"used":len(_LIBRARY_IDS&seen),
+            "selected":len(selected),"selected_used":len(selected&seen),
+            "cycle_used":cycle,"remaining":len(selected)-cycle,
+            "sent_since_upgrade":sent,"genres":len(GENRES),
+            "random":settings.get("q_source")=="random"}
 
 
 def pick_question(settings,state=None,preview=False):
@@ -1188,44 +1289,23 @@ def pick_question(settings,state=None,preview=False):
     if not rows:
         raise ValueError("Не вибрано жодного питання.")
     if source=="random":
-        g,q=random.choice(rows)
-        return g,q,st
-    if source=="cycle":
-        if not preview:
-            return next_question(st,settings["q_genres"])
-        used=set(st.get("used",[])) if st.get("n")==len(QUESTIONS) else set()
-        free=[i for i in pool(settings.get("q_genres")) if i not in used] or pool(settings.get("q_genres"))
-        g,q=QUESTIONS[random.choice(free)]
-        return g,q,st
-    # Separate stable rotation for custom/mixed questions.
-    used=set(st.get("used_ids",[])) if st.get("source")==source else set()
-    free=[(g,q) for g,q in rows if _id(g,q) not in used]
-    if not free:
-        used=set();free=rows
-    g,q=random.choice(free)
+        candidates=rows
+    else:
+        used,_,_=_rotation(st,settings)
+        candidates=[(g,q) for g,q in rows if _canonical(g,q) not in used] or rows
+    # Avoid near-identical scenario variants in successive posts; if the
+    # remaining round contains only those families, still honour no-repeat.
+    recent=set(_recent(st))
+    varied=[pair for pair in candidates if _FAMILY_IDS.get(pair) not in recent]
+    g,q=random.choice(varied or candidates)
     if preview:
         return g,q,st
-    used.add(_id(g,q))
-    return g,q,{"source":source,"used_ids":sorted(used)}
+    return g,q,_record(settings,st,g,q,rows)
 
 
 def _mark_preview(settings, state, genre, text):
-    """Consume only if a real question from the pool was actually delivered."""
-    source=settings.get("q_source","cycle")
-    if source=="random" or (genre,text) not in choices(settings):
-        return state
-    if source=="cycle":
-        used=set(state.get("used",[])) if state.get("n")==len(QUESTIONS) else set()
-        idx=QUESTIONS.index((genre,text))
-        if all(i in used for i in pool(settings.get("q_genres"))):
-            used=set()
-        used.add(idx)
-        return {"seed":state.get("seed") or random.randrange(1,10**9),"used":sorted(used),"n":len(QUESTIONS)}
-    used=set(state.get("used_ids",[])) if state.get("source")==source else set()
-    if all(_id(g,q) in used for g,q in choices(settings)):
-        used=set()
-    used.add(_id(genre,text))
-    return {"source":source,"used_ids":sorted(used)}
+    """Only a confirmed successful delivery is recorded, never a preview."""
+    return _record(settings,state,genre,text)
 
 
 def card_png(genre,text,settings):
