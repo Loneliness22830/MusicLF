@@ -6,6 +6,8 @@ QtObject {
     property var c: backend.theme
     readonly property string look: c.look
     // Галерея налаштувань успадковує палітру, але лишається без декоративних хвиль.
+    readonly property bool clay: deco === "clay"
+    readonly property bool clayWide: clay && App.viewportWidth >= 1280
     readonly property bool pulse: deco === "pulse" && App.page !== "settings"
     readonly property color pink: dark ? "#ff53c5" : "#c1269f"
     readonly property color violet: dark ? "#9864ff" : "#6934de"
@@ -90,7 +92,7 @@ QtObject {
     readonly property string nav: c.nav
     readonly property int back: c.back
     readonly property string deco: c.deco
-    readonly property real navLeft: nav === "top" ? 0 : nav === "tiles" ? 96 : nav === "float" ? 84 : 72
+    readonly property real navLeft: clayWide ? 222 : nav === "top" ? 0 : nav === "tiles" ? 96 : nav === "float" ? 84 : 72
     readonly property real navTop: nav === "top" ? 60 : 0
     // планета
     readonly property int globe: c.globe

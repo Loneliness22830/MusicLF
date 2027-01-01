@@ -5,6 +5,7 @@ import QtQuick
 QtObject {
     id: app
     property var waiting: ({})
+    property real viewportWidth: 980
     property bool foreground: backend.shown
     onForegroundChanged: if (foreground) refresh()
     property int seq: 0

@@ -5,6 +5,22 @@ Item {
     id: b
     property int mode: Theme.back
     Loader {
+        active:Theme.clay && b.visible
+        anchors.fill:parent
+        sourceComponent:Item {
+            Rectangle {
+                anchors.fill:parent
+                gradient:Gradient {
+                    GradientStop {position:0;color:Theme.mix(Theme.bg,"#ffffff",Theme.dark?.06:.21)}
+                    GradientStop {position:.48;color:Theme.bg}
+                    GradientStop {position:1;color:Theme.mix(Theme.bg,"#233d50",Theme.dark?.12:.16)}
+                }
+            }
+            Image {anchors.fill:parent;source:"claygrain.png";fillMode:Image.Tile;opacity:.13;visible:!Theme.eco && !Theme.lite;asynchronous:true;smooth:false}
+            Rectangle {anchors.fill:parent;anchors.margins:10;radius:Theme.r(20);color:"transparent";border.width:1;border.color:Theme.a("#ffffff",Theme.dark?.10:.32)}
+        }
+    }
+    Loader {
         active: visible && Theme.pulse && !Theme.lite && !Theme.eco
         width: parent.width; height: Math.min(490, parent.height)
         sourceComponent: Canvas {

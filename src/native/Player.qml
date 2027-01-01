@@ -64,9 +64,10 @@ Item {
         if (e.key === Qt.Key_Right) { sh ? dk.next(false) : dk.seek(Math.min(.999, (dk.pos + 5) / Math.max(1, dk.len))); e.accepted = true } else if (e.key === Qt.Key_Left) { sh ? dk.prev() : dk.seek(Math.max(0, (dk.pos - 5) / Math.max(1, dk.len))); e.accepted = true } }
 
     component Round: Rectangle { id: rb; property string icon; property bool big: false; property bool on: false; property string tip; property string mark; signal clicked()
-        width: big ? 60 : 40; height: width; radius: Theme.r(width / 2); color: big ? (rh.hovered ? Qt.lighter(Theme.accent, 1.14) : Theme.accent) : rh.hovered ? Theme.fill : "transparent"
+        width: big ? 60 : 40; height: width; radius: Theme.r(width / 2); color:big?(rh.hovered?Qt.lighter(Theme.accent,1.14):Theme.accent):Theme.clay?(rh.hovered?Theme.fill:Theme.btn):rh.hovered?Theme.fill:"transparent"
         scale: hit.pressed ? .92 : rh.hovered ? 1.055 : 1
         Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 125; easing.type: Easing.OutCubic } }
+        Loader {anchors.fill:parent;active:Theme.clay && rb.visible;sourceComponent:Relief {tint:rb.color;round:rb.radius;depth:2;inset:hit.pressed}}
         PulseLight { visible: rb.big; hot: rh.hovered }
         Icon { anchors.centerIn: parent; name: rb.icon; size: rb.big ? 28 : 20; color: rb.big ? Theme.on : rb.on ? Theme.link : rh.hovered ? Theme.text : Theme.muted }
         Txt { visible: !!rb.mark; x: parent.width - 14; y: 3; text: rb.mark; font.pixelSize: 10; font.weight: 700; color: Theme.link }

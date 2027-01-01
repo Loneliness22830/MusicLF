@@ -13,6 +13,7 @@ Window {
                                               : pages.status === Loader.Ready && (!setup.active || setup.status === Loader.Ready)
     title: "Music L.F."
     minimumWidth: 980; minimumHeight: 640
+    onWidthChanged: App.viewportWidth = width
     color: Theme.bg
     onClosing: e => { e.accepted = false; backend.hideWindow() }
 

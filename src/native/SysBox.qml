@@ -23,14 +23,14 @@ Column {
                     required property int index
                     width: rows.width; height: 32
                     Rectangle { visible: index > 0; width: parent.width; height: 1; color: b.hair }
-                    Txt { height: parent.height; text: modelData[0]; font.pixelSize: 13; color: b.dim }
-                    Txt { anchors.right: parent.right; height: parent.height; width: Math.min(implicitWidth, parent.width - 90); text: modelData[1]; font.pixelSize: 13
+                    Txt {width:Math.max(0,parent.width-(Theme.clay?66:90));height:parent.height;text:modelData[0];font.pixelSize:13;color:b.dim}
+                    Txt { anchors.right: parent.right; height: parent.height; width:Math.min(implicitWidth,Math.max(0,parent.width-(Theme.clay?66:90))); text: modelData[1]; font.pixelSize: 13
                           color: modelData[2] === "good" ? b.tone(Theme.good, Theme.goodInk) : modelData[2] === "warn" ? b.tone(Theme.warn, Theme.warnInk) : modelData[2] === "bad" ? b.tone(Theme.bad, Theme.badInk) : b.ink }
                 }
             }
         }
     }
-    function tone(bright, dark) { return Theme.ink(ink) === "#ffffff" ? dark : bright }      // на світлому меню яскраві кольори не читаються
+    function tone(bright, dark) { return Theme.clay ? (bright === Theme.good ? "#a6e3c5" : bright === Theme.warn ? "#ffdda5" : "#ffb2b7") : Theme.ink(ink) === "#ffffff" ? dark : bright }      // на світлому меню яскраві кольори не читаються
     Btn { width: parent.width; visible: b.st.paused !== undefined; icon: b.st.paused ? "" : "moon"; text: b.st.paused ? "Увімкнути публікацію" : "Пауза на сьогодні"; kind: b.st.paused ? "acc" : "solid"
           tip: b.st.paused ? "" : "Сьогодні з черги більше нічого не вийде, завтра публікація ввімкнеться сама"
           onClicked: App.call("app", {op: b.st.paused ? "resume" : "pause_today"}, r => { if (r.ok) b.changed(r) }) }

@@ -10,7 +10,7 @@ Item {
     property real now: Date.now()
     property var plan: null
     property int days: 14
-    readonly property bool wide: width > 1020
+    readonly property bool wide: width > (Theme.clay?970:1020)
     readonly property var nx: s ? s.next : null
     readonly property bool late: !!nx && nx.ts < now + skew
     readonly property var ink: ({queue: Theme.accent, tg: Theme.tg, ad: Theme.warn, ask: Theme.ash, test: Theme.warn, bad: Theme.bad, late: Theme.bad, done: Theme.text})
@@ -71,6 +71,39 @@ Item {
                 Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "alert"; size: 19; color: bad.c }
                 Txt { id: bt; x: 48; y: 13; width: parent.width - 48 - 130; text: bad.m ? bad.m.text : ""; font.weight: 500; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Btn { anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter } text: "Зрозуміло"; onClicked: t.act("seen") }
+            }
+            Loader {
+                active:Theme.clay && !!t.s;visible:active;width:parent.width;height:active?152:0
+                sourceComponent:ClayHero {paused:!!t.s && t.s.paused;subtitle:App.info.chan || "Плануй, слухай, публікуй"}
+            }
+            Grid {
+                id:clayStats
+                objectName:"clayDashboardMetrics"
+                visible:Theme.clay && !!t.s
+                width:parent.width;columns:width>=650?4:2;spacing:14
+                Repeater {
+                    model:!clayStats.visible?[]:[
+                        {label:"Вийшло сьогодні",num:t.s.week?App.num(t.s.done):"—",icon:"done",shade:"#62aab0",dest:"history"},
+                        {label:"Постів на тиждень",num:t.s.week?App.num(t.s.week.days.reduce((sum,d)=>sum+d.posts.length,0)):"—",icon:"calendar",shade:"#b7cbd4",dest:"queue"},
+                        {label:"Запас контенту",num:t.s.stock?String(t.s.stock.total)+" дн.":"—",icon:"files",shade:"#e2edf2",dest:"batch"},
+                        {label:"Підписники",num:t.s.channel && t.s.channel.subs!==null?App.num(t.s.channel.subs):"—",icon:"user",shade:"#9b9ec5",dest:"standby"}]
+                    Card {
+                        id:metric
+                        required property var modelData
+                        width:(clayStats.width-(clayStats.columns-1)*clayStats.spacing)/clayStats.columns
+                        height:112;radius:Theme.r(13)
+                        from:Theme.mix(Theme.card,modelData.shade,Theme.dark?.14:.48);to:Theme.mix(from,Theme.card2,.38)
+                        edge:Theme.mix(Theme.edge,modelData.shade,.35)
+                        Rectangle {x:12;y:11;width:34;height:34;radius:Theme.r(7);color:Theme.mix(metric.from,Theme.accent,.12)
+                            Relief {anchors.fill:parent;tint:parent.color;round:parent.radius;depth:2}
+                            Icon {anchors.centerIn:parent;name:metric.modelData.icon;size:19;color:Theme.link;weight:2}
+                        }
+                        Txt {x:12;y:51;width:parent.width-24;text:metric.modelData.label;font.pixelSize:12;font.weight:600;color:Theme.text2}
+                        Txt {x:12;y:72;width:parent.width-24;text:metric.modelData.num;font.family:Theme.head;font.weight:700;font.pixelSize:25;color:Theme.text}
+                        HoverHandler {cursorShape:Qt.PointingHandCursor}
+                        TapHandler {onTapped:App.go(metric.modelData.dest)}
+                    }
+                }
             }
             Grid {
                 id: top

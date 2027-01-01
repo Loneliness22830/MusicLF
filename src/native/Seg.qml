@@ -13,12 +13,14 @@ Rectangle {
     signal picked(var k)
     width: row.width + 2; height: cell + 2
     radius: Theme.r(9); color: night && dusk ? Theme.nightCard : Theme.btn; border.color: night && dusk ? Theme.nightEdge : Theme.invert ? Theme.edge : Theme.line; border.width: 1
+    Loader {anchors.fill:parent;active:Theme.clay && seg.visible && !seg.dusk;sourceComponent:Relief {tint:seg.color;round:seg.radius;stroke:seg.border.color;inset:true}}
     Row {
         id: row
         x: 1; y: 1
         Repeater {
             model: seg.items
             Rectangle {
+                id:segment
                 required property var modelData
                 required property int index
                 readonly property bool on: modelData.k === seg.value
@@ -27,6 +29,7 @@ Rectangle {
                 readonly property color pick: seg.dusk ? Theme.nightAccent : Theme.pick
                 readonly property color pickInk: seg.dusk ? Theme.ink(Theme.nightAccent) : Theme.pickInk
                 Rectangle { visible: Theme.invert && parent.index > 0; width: 1; height: parent.height; color: seg.border.color }
+                Loader {anchors.fill:parent;active:Theme.clay && segment.visible && segment.on && !seg.dusk;sourceComponent:Relief {tint:segment.color;round:segment.radius;depth:1;inset:hit.pressed}}
                 PulseLight { visible: parent.on && !seg.dusk; hot: hov.hovered }
                 Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 130 } }
                 Row {

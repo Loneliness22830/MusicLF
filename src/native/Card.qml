@@ -12,6 +12,7 @@ Rectangle {
     gradient: flat ? null : grad
     Gradient { id: grad; GradientStop { position: 0; color: card.from } GradientStop { position: 1; color: card.to } }
 
+    Loader { anchors.fill:parent; active:Theme.clay && card.visible; sourceComponent: Relief {tint:card.from;lower:card.to;round:card.radius;stroke:card.edge;depth:4;focused:card.border.width>1} }
     Loader { anchors.fill: parent; z: -1; active: Theme.deco === "shadow" && !Theme.lite && !Theme.eco && card.visible
         sourceComponent: RectangularShadow { radius: card.radius; blur: 22; spread: -2; offset.y: 7; color: Qt.rgba(0, .05, .14, Theme.dark ? .5 : .2) } }
     // неон: світіння навколо, яскраві куточки

@@ -28,6 +28,7 @@ Rectangle {
     width: parent ? parent.width : 0; height: Math.max(least, Math.min(most, ed.contentHeight + 22)); radius: Theme.r(10)
     Behavior on border.color { enabled: Theme.motion; ColorAnimation { duration: 125 } }
     color: Theme.field; border.width: ed.activeFocus ? 1.5 : 1; border.color: ed.activeFocus ? Theme.accent : Theme.line
+    Loader {anchors.fill:parent;active:Theme.clay && a.visible;sourceComponent:Relief {tint:a.color;round:a.radius;stroke:a.border.color;inset:true;focused:ed.activeFocus}}
     Flickable {
         id: f
         anchors { fill: parent; margins: 11 } contentHeight: ed.contentHeight; clip: true; boundsBehavior: Flickable.StopAtBounds

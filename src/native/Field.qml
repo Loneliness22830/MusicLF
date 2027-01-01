@@ -15,6 +15,7 @@ Rectangle {
     color: Theme.field
     border.width: input.activeFocus ? 2 : 1
     border.color: input.activeFocus ? Theme.link : Theme.invert ? Theme.edge : Theme.line
+    Loader {anchors.fill:parent;active:Theme.clay && f.visible;sourceComponent:Relief {tint:f.color;round:f.radius;stroke:f.border.color;inset:true;focused:input.activeFocus}}
     Icon { id: ic; visible: !!f.icon; name: f.icon; size: 15; color: Theme.muted; x: 11; anchors.verticalCenter: parent.verticalCenter }
     MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: input.forceActiveFocus() }      // край поля й значок теж ставлять курсор
     TextInput {

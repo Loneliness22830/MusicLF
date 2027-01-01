@@ -26,6 +26,7 @@ Rectangle {
         open = !open
         if (open) menuMotion.play(0, pop.y > p.y ? -5 : 5)
     }
+    Loader {anchors.fill:parent;active:Theme.clay && d.visible && !d.plain;sourceComponent:Relief {tint:d.color;round:d.radius;stroke:d.border.color;inset:d.open;depth:2;focused:d.activeFocus}}
     Icon { visible: !!d.icon; x: d.plain ? 7 : 12; anchors.verticalCenter: parent.verticalCenter; name: d.icon; size: d.plain ? 18 : 15; color: d.plain && !dh.hovered ? Theme.muted : Theme.text2 }
     Txt { id: lab; visible: !d.plain; x: d.icon ? 35 : 12; height: parent.height; width: parent.width - x - 28; text: d.text || (d.cur ? d.cur.t : "—"); font.family: Theme.label; font.weight: Theme.lw; font.pixelSize: Theme.px(14, 13); font.letterSpacing: Theme.ls; font.capitalization: Theme.lcaps; font.wordSpacing: Theme.ws }
     Icon { visible: !d.plain; anchors { right: parent.right; rightMargin: 11; verticalCenter: parent.verticalCenter } name: "chevron"; size: 11; color: Theme.muted; weight: 2.2
@@ -43,6 +44,7 @@ Rectangle {
             transform: menuMotion.offset
             Reveal { id: menuMotion; panel: pop; ms: 130 }
             width: Math.max(d.menuWidth, d.width, 190); radius: Theme.r(12); color: Theme.pop; border.color: Theme.line2
+            Loader {anchors.fill:parent;active:Theme.clay && d.open;sourceComponent:Relief {tint:pop.color;round:pop.radius;stroke:pop.border.color;depth:4}}
             MouseArea { anchors.fill: parent; hoverEnabled: true; onWheel: e => e.accepted = false }
             ListView {
                 id: lv

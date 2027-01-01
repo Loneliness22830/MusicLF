@@ -30,6 +30,8 @@ Rectangle {
     Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 120 } }
     Behavior on color { enabled: Theme.motion && !Theme.invert; ColorAnimation { duration: 110 } }
     Loader { anchors.fill: parent; z: -1; active: Theme.deco === "glow" && !Theme.lite && b.kind === "acc" && b.enabled && b.visible; sourceComponent: RectangularShadow { radius: b.radius; blur: 14; color: Theme.a(Theme.accent, .45) } }
+    Loader {anchors.fill:parent;active:Theme.clay && b.visible && (b.kind==="solid" || b.kind==="acc" || b.kind==="redfill" || (b.kind==="ghost" && b.hot))
+        sourceComponent:Relief {tint:b.color;lower:b.color;round:b.radius;stroke:b.border.color;inset:area.pressed;depth:2;focused:b.activeFocus}}
     PulseLight { visible: b.kind === "acc" && b.enabled; anchors.margins: b.activeFocus ? 2 : 0; hot: b.hot }
     activeFocusOnTab: true
     Keys.onSpacePressed: clicked()
