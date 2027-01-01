@@ -1867,7 +1867,8 @@ def cmd_calendar(ctx):
     buttons = []
     for dt, kind, folder, err, uid in items[off:off+PAGE_SIZE]:
         mark = "☁" if kind == "cloud" else ("❌" if err else "⏰" if dt < datetime.now() else "📋")
-        lines.append(f"{mark} {dt:%H:%M} · {e((_summary(folder) if kind == "local" else _summary_cached(folder))[:180])}")
+        summary = _summary(folder) if kind == "local" else _summary_cached(folder)
+        lines.append(f"{mark} {dt:%H:%M} · {e(summary[:180])}")
         if kind == "local":
             try:
                 buttons.append((f"№{folder.name} · {dt:%H:%M}", f"p:{uid}"))
