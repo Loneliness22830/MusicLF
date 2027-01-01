@@ -314,7 +314,7 @@ def shift_schedules(minutes, now=None):
 _next_free_name = next_free_name  # стара назва, щоб нічого не зламати
 
 
-def send_folder(folder, due_before=None, on_step=None):
+def send_folder(folder, due_before=None, on_step=None, expected_uid=None, expected_target=None):
     """Публікує пост. Спочатку папка перейменовується в sending_*, щоб її не
     зачепила перенумерація й щоб її не взяв удруге інший процес.
 
@@ -324,6 +324,15 @@ def send_folder(folder, due_before=None, on_step=None):
     with QUEUE_LOCK:
         if not folder.exists():
             raise SendError("пост змінив номер або вже опублікований, онови сторінку")
+        if expected_uid is not None:
+            from queueutil import post_uid
+            # Під тим самим замком, що claim(): номер міг змінитись після натискання.
+            if post_uid(folder) != expected_uid:
+                raise SendError("пост змінився, відкрий його картку повторно")
+        if expected_target is not None:
+            from queueutil import get_target
+            if get_target(folder) != expected_target:
+                raise SendError("канал поста змінився, відкрий його картку повторно")
         if due_before is not None:
             dt = get_schedule(folder)
             if dt is None or dt > due_before:

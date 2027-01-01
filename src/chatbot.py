@@ -43,6 +43,14 @@ COMMAND_MENU = [
     ("menu", "Головне меню"),
     ("status", "Стан панелі"),
     ("next", "Що вийде наступним"),
+    ("health", "Перевірка готовності до публікацій"),
+    ("calendar", "План на конкретний день: /calendar 2027-01-05"),
+    ("tomorrow", "План на завтра"),
+    ("overdue", "Прострочені пости"),
+    ("unscheduled", "Пости без часу"),
+    ("cloud", "Пости, відкладені безпосередньо в Telegram"),
+    ("recent", "Останні публікації"),
+    ("schedule", "Призначити час: /schedule 3 2027-01-05 18:30"),
     ("queue", "Черга постів"),
     ("today", "План на сьогодні"),
     ("stats", "Статистика публікацій"),
@@ -90,6 +98,8 @@ ALIASES = {
     "тиждень": "week", "розклад": "week", "пошук": "find", "знайти": "find",
     "реклама": "ads",
     "файли": "files", "папки": "files", "пропозиції": "files", "бібліотека": "files",
+    "завтра": "tomorrow", "прострочені": "overdue", "безчасу": "unscheduled", "діагностика": "health",
+    "відкладені": "cloud", "архів": "recent",
     "питання": "question", "запитання": "question", "питаннядня": "question",
 }
 
@@ -103,7 +113,7 @@ PAGE_SIZE = 8  # постів на одній сторінці /queue
 # =====================================================================
 def admin_ids(settings=None):
     s = settings or A.load()
-    ids = {int(x) for x in s["chat_admins"].split(",") if x}
+    ids = {int(x.strip()) for x in str(s.get("chat_admins","")).split(",") if x.strip().isdigit()}
     chat = str(s["notify_chat_id"]).strip()
     if chat.isdigit():  # додатний ID = особисті повідомлення (групи мають мінус)
         ids.add(int(chat))
@@ -116,7 +126,8 @@ def is_admin(uid, settings=None):
 
 # 62. Лише перегляд: ці люди бачать стан, чергу, статистику, але нічого не змінюють.
 VIEW_ONLY_CMDS = {"menu", "help", "status", "next", "queue", "today", "stats", "last", "channel", "errors", "disk",
-                  "week", "find", "top", "ads", "id", "subs"}
+                  "week", "find", "top", "ads", "id", "subs", "start", "post",
+                  "calendar", "tomorrow", "overdue", "unscheduled", "cloud", "recent", "health"}
 
 
 def viewer_ids(settings=None):
@@ -256,7 +267,16 @@ def _queue_items():
     from scheduler import get_error, get_schedule
 
     def load():
-        return [{"folder": f, "dt": get_schedule(f), "err": get_error(f)} for f in list_queue()]
+        from queueutil import QUEUE_LOCK, get_target
+        with QUEUE_LOCK:
+            result = []
+            for f in list_queue():
+                try:
+                    result.append({"folder":f,"dt":get_schedule(f),"err":get_error(f),
+                                   "uid":post_uid(f),"target":get_target(f)})
+                except OSError:
+                    continue
+            return result
 
     try:
         sig = QUEUE.stat().st_mtime_ns
@@ -293,6 +313,10 @@ def _cached(name, ttl, fn):
     if hit and hit[0] == _VERSION[0] and now - hit[1] < ttl:
         return hit[2]
     value = fn()
+    if len(_CACHE) > 120:
+        for old in list(_CACHE):
+            if old.startswith("queue:") and old != name:
+                _CACHE.pop(old,None)
     _CACHE[name] = (_VERSION[0], now, value)
     return value
 
@@ -399,38 +423,102 @@ def _delta_text(d):
 # =====================================================================
 #  Команди. Кожна повертає (текст HTML, кнопки або None)
 # =====================================================================
-def _menu_rows(settings):
-    paused = settings["paused"]
+# A single grouped navigation structure, shared by the home page and help.
+MENU_GROUPS = {
+    "queue": ("📋 Черга й публікації", [
+        [("📋 Усі пости", "queue"), ("⏭ Наступний", "next")],
+        [("⏰ Прострочені", "overdue"), ("📝 Без часу", "unscheduled")],
+        [("❌ Помилки", "errors"), ("🕘 Останні пости", "recent")],
+        [("🔎 Знайти пісню", "find"), ("🗓 Призначити час", "schedule")],
+        [("⏩ Зсунути розклад", "shift"), ("🚀 Опублікувати зараз", "send")],
+        [("⏳ Відкласти", "delay"), ("⏸ Пауза", "pause"), ("▶ Відновити", "resume")],
+    ]),
+    "calendar": ("🗓 Розклад", [
+        [("📅 Сьогодні", "today"), ("🌅 Завтра", "tomorrow")],
+        [("🗓 Тиждень", "week"), ("📆 Обрати дату", "calendar")],
+        [("☁ Telegram", "cloud"), ("📝 Без часу", "unscheduled")],
+    ]),
+    "stats": ("📈 Канал і статистика", [
+        [("📊 Статистика", "stats"), ("📢 Канал", "channel")],
+        [("🏆 Топ тижня", "top"), ("🕘 Історія", "recent"), ("Останній", "last")],
+        [("📣 Реклама", "ads")],
+    ]),
+    "library": ("📁 Файли та підготовка", [
+        [("📁 Файли й пропозиції", "files")],
+        [("🗓 Підготувати тиждень", "plan"), ("🔎 Пошук", "find")],
+        [("📝 Підпис поста", "caption")],
+    ]),
+    "system": ("⚙️ Система", [
+        [("🩺 Діагностика", "health"), ("📊 Стан", "status")],
+        [("💽 Диск", "disk"), ("⚙️ Налаштування", "settings")],
+        [("🧾 Журнал", "log"), ("🕒 Час роботи", "uptime")],
+        [("↶ Скасувати дію", "undo"), ("🕒 Час ПК", "time")],
+    ]),
+    "misc": ("🎲 Інше", [
+        [("💭 Питання", "question"), ("🎲 Кубик", "dice")],
+        [("🪙 Монета", "coin"), ("🎯 Вибір варіанта", "pick")],
+        [("🆔 Мій ID", "id")],
+    ]),
+}
+
+
+def _allowed_menu(name, settings, readonly=False):
+    return (not readonly or name in VIEW_ONLY_CMDS) and (name != "send" or settings.get("chat_allow_send"))
+
+
+def _menu_rows(settings, readonly=False):
+    paused = settings.get("paused", False)
     rows = [
         [("📊 Стан", "c:status"), ("⏭ Наступний", "c:next")],
-        [("📋 Черга", "c:queue"), ("📅 Сьогодні", "c:today")],
-        [("📈 Статистика", "c:stats"), ("📢 Канал", "c:channel")],
-        [("🗓 Тиждень", "c:week"), ("🔎 Пошук", "c:find")],
-        [("📁 Файли й пропозиції", "c:files"), ("💭 Питання", "c:question")],
-        [("💽 Диск", "c:disk"), ("⚙️ Налаштування", "c:settings")],
-        [("▶️ Відновити" if paused else "⏸ Пауза", "c:resume" if paused else "c:pause")]
-        + ([] if paused else [("🌙 Пауза на сьогодні", "c:pauseday")]),
+        [("📋 Черга", "c:menu queue"), ("🗓 Розклад", "c:menu calendar")],
+        [("📈 Статистика", "c:menu stats"), ("🩺 Система", "c:menu system")],
     ]
-    if settings["chat_allow_send"]:
-        rows[-1].append(("🚀 Опублікувати зараз", "c:send"))
-    rows.append([("📣 Реклама", "c:ads"), ("🧾 Журнал", "c:log"), ("❓ Допомога", "c:help")])
+    if not readonly:
+        rows.append([("📁 Файли", "c:menu library"), ("🎲 Інше", "c:menu misc")])
+        rows.append([("▶️ Відновити", "c:resume")] if paused else
+                    [("⏸ Пауза", "c:pause"), ("🌙 До завтра", "c:pauseday")])
+    rows.append([("❓ Команди", "c:help"), ("🔄 Оновити", "c:menu")])
     return rows
 
 
 def cmd_menu(ctx):
-    text = "🎵 <b>Music L.F.</b>\nОбери, що показати, або напиши команду (/help)."
-    return text, _menu_rows(A.load())
+    settings = A.load()
+    readonly = is_viewer(ctx.uid, settings)
+    group = ctx.args[0] if ctx.args else ""
+    if group in MENU_GROUPS:
+        title, buttons = MENU_GROUPS[group]
+        rows = [[(label, "c:" + name) for label, name in row if _allowed_menu(name, settings, readonly)]
+                for row in buttons]
+        rows = [r for r in rows if r]
+        rows.append([("❓ Команди розділу", "c:help " + group), ("🏠 Меню", "c:menu")])
+        return f"<b>{title}</b>\nОбери дію." + ("\n🔒 Лише перегляд." if readonly else ""), rows
+    mode = "⏸ Локальна черга на паузі" if settings.get("paused") else "▶️ Локальна черга активна"
+    return ("🎵 <b>Music L.F. · Керування</b>\n" + mode +
+            ("\n🔒 Лише перегляд." if readonly else "") +
+            "\nОбери розділ. ☁ Пости в розкладі Telegram не залежать від паузи ПК."), _menu_rows(settings, readonly)
 
 
 def cmd_help(ctx):
-    lines = ["<b>Команди</b> (можна писати й словами: «стан», «черга»…)"]
-    lines += [f"/{c} — {e(d)}" for c, d in COMMAND_MENU]
-    lines.append(
-        "\nПриклади: <code>/delay 30</code>, <code>/post 2</code>, <code>/find imagine</code>, "
-        "<code>/shift -15</code>, <code>/pick піца, суші, борщ</code>"
-    )
-    lines.append("Будь-який інший текст (від 3 літер) я шукаю серед пісень у черзі й архіві.")
-    return "\n".join(lines), None
+    settings = A.load()
+    readonly = is_viewer(ctx.uid, settings)
+    group = ctx.args[0] if ctx.args else ""
+    if group in MENU_GROUPS:
+        title, buttons = MENU_GROUPS[group]
+        descriptions = dict(COMMAND_MENU)
+        names = list(dict.fromkeys(name for row in buttons for _, name in row))
+        lines = [f"<b>{title} · Команди</b>"]
+        lines += [f"/{name} — {e(descriptions[name])}" for name in names
+                  if name in descriptions and _allowed_menu(name, settings, readonly)]
+        return "\n".join(lines), [[("◀ До розділу", "c:menu " + group), ("🏠 Меню", "c:menu")]]
+    rows = [[(title, "c:help " + key)] for key, (title, buttons) in MENU_GROUPS.items()
+            if any(_allowed_menu(name, settings, readonly) for row in buttons for _, name in row)]
+    rows.append([("🏠 Меню", "c:menu")])
+    text = ("<b>Довідка Music L.F.</b>\n"
+            "Команди поділені за розділами. Можна писати й українськими словами: «черга», «завтра», «стан».\n"
+            "Наприклад: <code>/queue errors</code>, <code>/calendar 2027-01-05</code>, <code>/find назва</code>.")
+    if not readonly:
+        text += "\nПауза: /pause, /pauseday, /resume. Пошук команд: обери розділ."
+    return text, rows
 
 
 def cmd_id(ctx):
@@ -505,41 +593,77 @@ def cmd_next(ctx):
         lines.append("Черга порожня.")
     if tg_first and nxt and tg_first >= nxt["dt"]:
         lines.append(f"\n☁️ Потім відкладений у Telegram: {tg_first:%d.%m %H:%M} ({_rel(tg_first, now)})")
-    rows = [[("⏳ +30 хв", "c:delay 30"), ("⏳ +1 год", "c:delay 60")]] if nxt else None
+    rows = [[("⏳ +30 хв", f"pa:p30:{nxt['uid']}"), ("⏳ +1 год", f"pa:p60:{nxt['uid']}")], [("📋 Черга", "c:queue"), ("🏠 Меню","c:menu")]] if nxt and not is_viewer(ctx.uid) else None
     return "\n".join(lines), rows
+
+
+QUEUE_FILTERS = {
+    "all": "Усі", "due": "Прострочені", "unscheduled": "Без часу",
+    "errors": "З помилкою", "test": "Тестовий канал",
+}
+
+
+def _page(args, count, size=PAGE_SIZE):
+    total = max(1, (count + size - 1) // size)
+    try:
+        page = max(1, min(total, int(args[0]))) if args else 1
+    except (ValueError, TypeError):
+        page = 1
+    return page, total, (page - 1) * size
+
+
+def _pager(command, page, total):
+    return ([( "◀ Назад", f"c:{command} {page - 1}")] if page > 1 else []) + (
+            [("Далі ▶", f"c:{command} {page + 1}")] if page < total else [])
 
 
 def cmd_queue(ctx):
+    from queueutil import get_target
     now = datetime.now()
+    args = list(ctx.args)
+    mode = args.pop(0) if args and args[0] in QUEUE_FILTERS else "all"
     items = _queue_items()
-    if not items:
-        return "📋 Черга порожня.", [[("🏠 Меню", "c:menu")]]
-    pages = (len(items) + PAGE_SIZE - 1) // PAGE_SIZE
-    try:
-        page = max(1, min(pages, int(ctx.args[0]))) if ctx.args else 1
-    except ValueError:
-        page = 1
-    chunk = items[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
-    head = f"📋 <b>Черга: {len(items)}</b>" + (f" · сторінка {page} з {pages}" if pages > 1 else "")
-    lines, buttons = [head], []
-    for i in chunk:
+    filtered = [i for i in items if mode == "all" or
+                mode == "due" and i["dt"] and i["dt"] < now or
+                mode == "unscheduled" and not i["dt"] or
+                mode == "errors" and i["err"] or
+                mode == "test" and i.get("target") == "test"]
+    page, pages, off = _page(args, len(filtered))
+    prefix = "queue " + mode
+    lines = [f"📋 <b>{QUEUE_FILTERS[mode]} · {len(filtered)} з {len(items)}</b>"]
+    if pages > 1:
+        lines.append(f"Сторінка {page}/{pages}")
+    buttons = []
+    for i in filtered[off:off + PAGE_SIZE]:
         when = f"{i['dt']:%d.%m %H:%M}" if i["dt"] else "без часу"
         mark = "❌ " if i["err"] else ("⏰ " if i["dt"] and i["dt"] < now else "")
-        lines.append(f"{mark}<b>{e(i['folder'].name)}</b> · {when} · {e(_summary(i['folder']))}")
+        if i.get("target") == "test":
+            mark += "🧪 "
+        lines.append(f"{mark}<b>{e(i['folder'].name)}</b> · {when} · {e(_summary(i['folder'])[:180])}")
         try:
-            buttons.append((f"{mark}{i['folder'].name} · {when}", f"p:{post_uid(i['folder'])}"))
+            buttons.append((f"{mark}№{i['folder'].name} · {when}", f"p:{i['uid']}"))
         except OSError:
             pass
-    lines.append("\nНатисни на пост, щоб пересунути, змінити час, переглянути чи видалити.")
-    lines.append("⏰ прострочений, ❌ помилка")
+    if not filtered:
+        lines.append("Тут поки немає постів.")
+    else:
+        lines.append("\nНатисни номер, щоб відкрити картку.")
     rows = [buttons[k:k + 2] for k in range(0, len(buttons), 2)]
-    if pages > 1:
-        rows.append(
-            ([("◀ Назад", f"c:queue {page - 1}")] if page > 1 else [])
-            + ([("Далі ▶", f"c:queue {page + 1}")] if page < pages else [])
-        )
-    rows.append([("🔄 Оновити", f"c:queue {page}"), ("🏠 Меню", "c:menu")])
+    nav = _pager(prefix, page, pages)
+    if nav:
+        rows.append(nav)
+    rows += [[("Усі", "c:queue all"), ("⏰ Прострочені", "c:queue due")],
+             [("📝 Без часу", "c:queue unscheduled"), ("❌ Помилки", "c:queue errors"), ("🧪 Тест", "c:queue test")],
+             [("🔄 Оновити", f"c:{prefix} {page}"), ("🏠 Меню", "c:menu")]]
     return "\n".join(lines), rows
+
+
+def cmd_overdue(ctx):
+    return cmd_queue(Ctx(ctx.bot, ctx.uid, ["due", *ctx.args]))
+
+
+def cmd_unscheduled(ctx):
+    return cmd_queue(Ctx(ctx.bot, ctx.uid, ["unscheduled", *ctx.args]))
 
 
 # ---------- картка поста і дії над ним ----------
@@ -555,7 +679,7 @@ def _post_index(uid):
     return None, None, folders
 
 
-def post_card(uid, note=""):
+def post_card(uid, note="", readonly=False):
     from scheduler import get_error, get_schedule
 
     folder, i, folders = _post_index(uid)
@@ -582,6 +706,8 @@ def post_card(uid, note=""):
         lines.append("📎 " + ", ".join(e(f.name) for f in files) + f" · {_human(size)}")
     if err:
         lines.append(f"❌ {e(err)}")
+    if readonly:
+        return "\n".join(lines), [[("📋 До черги", f"c:queue {i // PAGE_SIZE + 1}"), ("🏠 Меню", "c:menu")]]
     rows = []
     move = ([("⬆ Вгору", f"pa:up:{uid}")] if i > 0 else []) + ([("⬇ Вниз", f"pa:down:{uid}")] if i < len(folders) - 1 else [])
     if move:
@@ -597,12 +723,12 @@ def post_card(uid, note=""):
 
 
 def cmd_post(ctx):
-    if not ctx.args or not ctx.args[0].isdigit():
+    if not ctx.args or not ctx.args[0].isdigit() or len(ctx.args[0]) > 8:
         return "Вкажи номер поста: <code>/post 3</code> (номери видно в /queue).", None
     folder = QUEUE / f"{int(ctx.args[0]):03d}"
     if not folder.is_dir():
         return f"Поста №{int(ctx.args[0]):03d} у черзі немає. Подивись /queue.", None
-    return post_card(post_uid(folder))
+    return post_card(post_uid(folder), readonly=is_viewer(ctx.uid))
 
 
 def _preview_thumb(song):
@@ -658,45 +784,58 @@ async def post_action(ctx, act, uid):
     if folder is None:
         return post_card(uid)
     if act in ("up", "down"):
-        j = i - 1 if act == "up" else i + 1
-        if not 0 <= j < len(folders):
-            return post_card(uid)
-        ok = await asyncio.to_thread(swap_posts, folder, folders[j])
+        from queueutil import QUEUE_LOCK
+        def move():
+            with QUEUE_LOCK:
+                f, index, live = _post_index(uid)
+                if f is None:
+                    return False
+                j = index - 1 if act == "up" else index + 1
+                return 0 <= j < len(live) and swap_posts(f,live[j])
+        ok = await asyncio.to_thread(move)
         _changed()
-        note = ("✅ Переміщено " + ("вгору." if act == "up" else "вниз.")) if ok else "Черга щойно змінилась, спробуй ще раз."
-        return post_card(uid, note)
+        return post_card(uid, "✅ Переміщено." if ok else "Черга щойно змінилась, спробуй ще раз.")
     if act[:1] in ("p", "m") and act[1:].isdigit():
-        dt = get_schedule(folder)
-        if not dt:
-            return post_card(uid, "У цього поста немає часу.")
-        new = dt + timedelta(minutes=int(act[1:]) * (1 if act[0] == "p" else -1))
-        if new <= datetime.now():
-            return post_card(uid, "⚠️ Не можна поставити в минуле: пост одразу вийшов би в канал.")
-        set_schedule(folder, new)
+        minutes = int(act[1:]) if len(act[1:]) <= 5 else 999999
+        if not 1 <= minutes <= 7*24*60:
+            return post_card(uid,"Некоректний зсув часу.")
+        from queueutil import QUEUE_LOCK
+        with QUEUE_LOCK:
+            folder = find_by_uid(uid)
+            dt = get_schedule(folder) if folder else None
+            if not dt:
+                return post_card(uid, "У цього поста немає часу. Скористайся /schedule.")
+            new = dt + timedelta(minutes=minutes * (1 if act[0] == "p" else -1))
+            if new <= datetime.now():
+                return post_card(uid, "⚠️ Не можна поставити в минуле: пост одразу вийшов би в канал.")
+            if not set_schedule(folder,new):
+                return post_card(uid,"Пост уже недоступний.")
+            remember_undo(f"час поста №{folder.name}","times",[(uid,dt.isoformat())])
         _changed()
-        return post_card(uid, f"🕒 Новий час: {new:%d.%m %H:%M}.")
+        return post_card(uid, f"🕒 Новий час: {new:%d.%m %H:%M}. /undo — скасувати.")
     if act == "prev":
         return post_card(uid, await _send_preview(ctx, folder))
     if act == "now":
         if not A.load()["chat_allow_send"]:
             return post_card(uid, "Публікацію з чату вимкнено в налаштуваннях.")
-        return (
-            f"🚀 <b>Опублікувати пост №{e(folder.name)} зараз?</b>\n{e(_summary(folder))}\nВін одразу піде в канал.",
-            [[("✅ Так, опублікувати", f"x:send:{uid}"), ("✖️ Ні", f"p:{uid}")]],
-        )
+        from queueutil import QUEUE_LOCK,get_target
+        with QUEUE_LOCK:
+            folder = find_by_uid(uid)
+            if folder is None:
+                return post_card(uid)
+            dest = get_target(folder)
+            title = _summary(folder)
+            name = folder.name
+        return (f"🚀 <b>Опублікувати пост №{e(name)} зараз?</b>\n{e(title)}\nКанал: "
+                + ("🧪 тестовий" if dest == "test" else "📢 основний"),
+                [[("✅ Так, опублікувати",_ask(ctx,"send",{"uid":uid,"target":dest})),("✖️ Ні",f"p:{uid}")]])
     if act == "del":
         return (
-            f"🗑 <b>Видалити пост №{e(folder.name)}?</b>\n{e(_summary(folder))}\nФайли буде стерто, скасувати не вийде.",
-            [[("🗑 Так, видалити", f"pa:delok:{uid}"), ("✖️ Ні", f"p:{uid}")]],
+            f"🗑 <b>Видалити пост №{e(folder.name)}?</b>\n{e(_summary(folder))}\nПост потрапить у кошик на 7 днів. Відновити можна в програмі.",
+            [[("🗑 Так, видалити", _ask(ctx,"delete",uid)), ("✖️ Ні", f"p:{uid}")]],
         )
     if act == "delok":
-        name = folder.name
-        ok = await asyncio.to_thread(delete_post, folder)
-        _changed()
-        if ok:
-            log.info("Пост %s видалено командою з чату", name)
-        text, rows = cmd_queue(Ctx(ctx.bot, ctx.uid))
-        return (f"🗑 Пост №{e(name)} видалено.\n\n" if ok else "Пост уже зник.\n\n") + text, rows
+        return post_card(uid,"Стара кнопка. Підтвердь видалення повторно.")
     return post_card(uid)
 
 
@@ -800,7 +939,10 @@ def cmd_shift(ctx):
             "Вкажи, на скільки хвилин зсунути всі заплановані пости черги:\n"
             "<code>/shift 30</code> (пізніше) або <code>/shift -15</code> (раніше), до 7 діб."
         ), None
-    timed = sorted(i["dt"] for i in _queue_items() if i["dt"])
+    from queueutil import QUEUE_LOCK
+    with QUEUE_LOCK:
+        snapshot = _times_of(list_queue())
+    timed = sorted(datetime.fromisoformat(dt) for _, dt in snapshot if dt)
     if not timed:
         return "У черзі немає постів із часом.", None
     first = timed[0]
@@ -810,10 +952,10 @@ def cmd_shift(ctx):
         f"Перший: {first:%d.%m %H:%M} → {first + timedelta(minutes=minutes):%d.%m %H:%M}\n"
         "Пости, які опинились би в минулому, лишаться як є."
     )
-    return text, [[("✅ Так, зсунути", f"x:shift:{minutes}"), ("✖️ Скасувати", "c:menu")]]
+    return text, [[("✅ Так, зсунути", _ask(ctx,"shift",{"minutes":str(minutes),"times":snapshot})), ("✖️ Скасувати", "c:menu")]]
 
 
-async def do_shift(minutes_text):
+async def do_shift(minutes_text, expected=None):
     from scheduler import shift_schedules
 
     try:
@@ -824,8 +966,18 @@ async def do_shift(minutes_text):
         return "Ця кнопка застаріла. Відкрий /menu", None
     from poster import list_queue
 
-    old = _times_of(list_queue())
-    moved, skipped = await asyncio.to_thread(shift_schedules, minutes)
+    from queueutil import QUEUE_LOCK
+    def apply_shift():
+        with QUEUE_LOCK:
+            old = _times_of(list_queue())
+            if expected is not None and old != expected:
+                return None
+            moved, skipped = shift_schedules(minutes)
+            return old,moved,skipped
+    result = await asyncio.to_thread(apply_shift)
+    if result is None:
+        return "Черга змінилася після підтвердження. Повтори /shift.", None
+    old,moved,skipped = result
     remember_undo(f"зсув розкладу на {minutes} хв", "times", old)
     _changed()
     log.info("Розклад черги зсунуто з чату на %s хв (%s постів)", minutes, moved)
@@ -893,7 +1045,7 @@ def cmd_errors(ctx):
     lines = [f"❌ <b>З помилкою: {len(bad)}</b>"]
     for i in bad[:10]:
         lines.append(f"<b>{e(i['folder'].name)}</b>: {e(i['err'])}")
-    return "\n".join(lines), None
+    return "\n".join(lines), [[("📋 Відкрити проблемні пости","c:queue errors"),("🏠 Меню","c:menu")]]
 
 
 def cmd_disk(ctx):
@@ -959,7 +1111,7 @@ def _undo_pause(text):
 def cmd_pause(ctx):
     _undo_pause("пауза")
     A.put(paused=True, paused_until="")
-    return "⏸ Публікацію призупинено. Нічого не вийде, поки не натиснеш «Відновити».", _menu_rows(A.load())
+    return "⏸ Локальну чергу призупинено. Відкладені безпосередньо в Telegram пости й незалежна реклама можуть виходити далі.", _menu_rows(A.load())
 
 
 def cmd_pauseday(ctx):
@@ -967,7 +1119,7 @@ def cmd_pauseday(ctx):
 
     _undo_pause("пауза на сьогодні")
     pause_today()
-    return ("🌙 Сьогодні більше нічого не вийде. Завтра публікація ввімкнеться сама "
+    return ("🌙 Локальна черга на паузі до завтра; заплановане в Telegram не зупиняється. Завтра черга ввімкнеться сама "
             "(або раніше — кнопкою «Відновити»)."), _menu_rows(A.load())
 
 
@@ -991,25 +1143,28 @@ def cmd_caption(ctx):
     head = body.split(maxsplit=1)
     args = [head[0]] if head and head[0].isdigit() else []
     text = body[len(head[0]):].strip() if args else body.strip()
-    folder, _ = _caption_target(args)
-    if folder is None:
-        return "У черзі немає такого поста. Подивись /queue.", None
-    cap = folder / "caption.txt"
-    if not text:
-        try:
-            cur = cap.read_text(encoding="utf-8").strip()
-        except OSError:
-            cur = ""
-        return (f"Пост №{folder.name}: " + (f"зараз підпис —\n<i>{e(cur)}</i>" if cur else "свого підпису немає (буде стандартний).")
-                + "\n\nЩоб змінити: <code>/caption текст</code>, прибрати: <code>/caption -</code>.\n"
-                "Можна змінні: {привітання} {виконавець} {назва} {свято}…"), None
-    if text in ("-", "—"):
-        cap.unlink(missing_ok=True)
-        return f"✅ Пост №{folder.name}: свій підпис прибрано, буде стандартний.", None
-    from fsutil import atomic_write_text
-
-    atomic_write_text(cap, text[:1000])
-    return f"✅ Підпис для поста №{folder.name} збережено:\n<i>{e(text[:1000])}</i>", None
+    from queueutil import QUEUE_LOCK
+    with QUEUE_LOCK:
+        folder, _ = _caption_target(args)
+        if folder is None:
+            return "У черзі немає такого поста. Подивись /queue.", None
+        cap = folder / "caption.txt"
+        if not text:
+            try:
+                cur = cap.read_text(encoding="utf-8").strip()
+            except OSError:
+                cur = ""
+            return (f"Пост №{folder.name}: " + (f"зараз підпис —\n<i>{e(cur)}</i>" if cur else "свого підпису немає (буде стандартний).")
+                    + "\n\nЩоб змінити: <code>/caption текст</code>, прибрати: <code>/caption -</code>.\n"
+                    "Можна змінні: {привітання} {виконавець} {назва} {свято}…"), None
+        if text in ("-", "—"):
+            cap.unlink(missing_ok=True)
+            _changed()
+            return f"✅ Пост №{folder.name}: свій підпис прибрано, буде стандартний.", None
+        from fsutil import atomic_write_text
+        atomic_write_text(cap, text[:1000])
+        _changed()
+        return f"✅ Підпис для поста №{folder.name} збережено:\n<i>{e(text[:1000])}</i>", None
 
 
 
@@ -1028,37 +1183,47 @@ def cmd_delay(ctx):
         return "Вкажи число хвилин: <code>/delay 30</code>", None
     if not 1 <= minutes <= 7 * 24 * 60:
         return "Можна відкласти від 1 хвилини до 7 діб.", None
-    nxt = _next_item(_queue_items())
-    if not nxt:
-        return "Немає запланованого поста, який можна відкласти.", None
-    new = nxt["dt"] + timedelta(minutes=minutes)
-    remember_undo(f"відкладення поста №{nxt['folder'].name}", "times", _times_of([nxt["folder"]]))
-    if not set_schedule(nxt["folder"], new):
-        return "Пост уже зник із черги, спробуй ще раз.", None
+    from scheduler import get_schedule
+    from queueutil import QUEUE_LOCK
+    with QUEUE_LOCK:
+        items = [{"folder":f,"dt":get_schedule(f)} for f in list_queue()]
+        nxt = _next_item(items)
+        if not nxt:
+            return "Немає запланованого поста, який можна відкласти.", None
+        f = nxt["folder"]
+        uid = post_uid(f)
+        new = max(nxt["dt"], datetime.now().replace(second=0,microsecond=0)) + timedelta(minutes=minutes)
+        old = _times_of([f])
+        if not set_schedule(f,new):
+            return "Пост уже зник із черги, спробуй ще раз.", None
+        remember_undo(f"відкладення поста №{f.name}","times",old)
+        name = f.name
     _changed()
-    return (
-        f"⏳ Пост №{e(nxt['folder'].name)} відкладено на {minutes} хв: тепер вийде {new:%d.%m %H:%M}."
-    ), [[("⏳ ще +30 хв", "c:delay 30"), ("🏠 Меню", "c:menu")]]
+    return (f"⏳ Пост №{e(name)} відкладено на {minutes} хв: тепер вийде {new:%d.%m %H:%M}.",
+            [[("⏳ ще +30 хв цьому посту",f"pa:p30:{uid}"),("🏠 Меню","c:menu")]])
 
 
 def cmd_send(ctx):
     s = A.load()
     if not s["chat_allow_send"]:
         return "Публікацію з чату вимкнено (Налаштування -> Чат з ботом).", None
-    items = _queue_items()
-    if not items:
-        return "Черга порожня, публікувати нічого.", None
-    target = _next_item(items) or items[0]
-    text = (
-        "🚀 <b>Опублікувати зараз?</b>\n"
-        f"№{e(target['folder'].name)}: {e(_summary(target['folder']))}\n"
-        "Пост одразу піде в канал."
-    )
-    uid = post_uid(target["folder"])
-    return text, [[("✅ Так, опублікувати", f"x:send:{uid}"), ("✖️ Скасувати", "c:menu")]]
+    from scheduler import get_schedule
+    from queueutil import QUEUE_LOCK,get_target
+    with QUEUE_LOCK:
+        items = [{"folder":f,"dt":get_schedule(f)} for f in list_queue()]
+        if not items:
+            return "Черга порожня, публікувати нічого.", None
+        folder = (_next_item(items) or items[0])["folder"]
+        uid = post_uid(folder)
+        dest = get_target(folder)
+        title = _summary(folder)
+        name = folder.name
+    text = ("🚀 <b>Опублікувати зараз?</b>\n"
+            f"№{e(name)}: {e(title)}\nКанал: " + ("🧪 тестовий" if dest == "test" else "📢 основний"))
+    return text, [[("✅ Так, опублікувати", _ask(ctx,"send",{"uid":uid,"target":dest})), ("✖️ Скасувати","c:menu")]]
 
 
-async def do_send(uid_text):
+async def do_send(uid_text, expected_target=None):
     """Підтверджена публікація (кнопка «Так»). Повертає (текст, кнопки)."""
     from scheduler import SendError, send_folder
 
@@ -1069,7 +1234,7 @@ async def do_send(uid_text):
         return "Цей пост уже змінився або опублікований. Запроси /send ще раз.", None
     name = folder.name
     try:
-        await asyncio.to_thread(send_folder, folder)
+        await asyncio.to_thread(send_folder, folder, expected_uid=uid_text, expected_target=expected_target)
     except SendError as err:
         return f"❌ Не вдалося опублікувати: {e(err)}", None
     finally:
@@ -1314,14 +1479,15 @@ async def make_post(token, mode):
         rows = [[(f"🗓 {_short_when(datetime.fromisoformat(x))}", f"mk:{n}:{token}") for n, x in enumerate(plan.get("slots") or [])],
                 [("📝 Без часу", f"mk:n:{token}")]]
         return "Добре, без 8D. Коли поставити?", [r for r in rows if r]
-    if mode.isdigit() and int(mode) < len(plan.get("slots") or []):
+    if mode.isdigit() and len(mode) <= 3 and int(mode) < len(plan.get("slots") or []):
         when = datetime.fromisoformat(plan["slots"][int(mode)])
-        if when in set(scheduled_times()):  # поки думав — цей час зайняли
-            slots = library.week_slots(A.load(), 1, when.date(), scheduled_times(), now=when)
-            when = slots[0] if slots else when
+        if when <= datetime.now() or when in set(scheduled_times()):
+            return "Цей час минув або зайнятий. Відкрий /files і обери новий.", [[("📁 Файли","c:files")]]
     elif mode == "s":
         slots = library.week_slots(A.load(), 1, date.today(), scheduled_times())
         when = slots[0] if slots else None
+    elif mode != "n":
+        return "Ця кнопка вже недоступна. Відкрий /files.", None
     note = ""
     try:
         folder = await asyncio.to_thread(library.create_post, plan["video"], plan["songs"], when,
@@ -1481,7 +1647,7 @@ def cmd_files(ctx):
     lines.append(f"\n🤖 <b>Пропоную {len(plan)} пост(ів)</b>" + (f" із {total} можливих" if total > len(plan) else "") + ":")
     lines += [_plan_line(n, it, by_rel) for n, it in enumerate(plan, 1)]
     lines.append("\nЗмінити будь-який пост можна в панелі: <b>Пакетно → Пропозиції з папок</b>.")
-    token = _remember(PENDING_PLANS, {"items": plan})
+    token = _remember(PENDING_PLANS, {"items": plan, "uid":ctx.uid})
     return "\n".join(lines), [
         [(f"✅ Створити ці пости ({len(plan)})", f"lb:ask:{token}")],
         [("🎲 Інші варіанти", "c:files more"), ("🏠 Меню", "c:menu")],
@@ -1492,13 +1658,15 @@ async def plan_action(ctx, action, token):
     import library
 
     plan = PENDING_PLANS.get(token)
-    if not plan:
+    if not plan or plan.get("uid") != ctx.uid or time.time()-plan["ts"] > 30*60:
         text, rows = await asyncio.to_thread(cmd_files, ctx)
         return "Ці пропозиції застаріли. Ось свіжі:\n\n" + text, rows
     items = plan["items"]
     if action == "ask":
         return (f"Створити {len(items)} пост(ів) у черзі?\nФайли <b>переїдуть</b> із папок video і music у чергу "
                 "(з папок вони зникнуть)."), [[("✅ Так, створити", f"lb:go:{token}"), ("✕ Ні", "c:files")]]
+    if action != "go":
+        return "Ця кнопка застаріла. Відкрий /files.", None
     PENDING_PLANS.pop(token, None)
     lib = await asyncio.to_thread(library.scan, None, True)
     errors = library.check_plan(items, lib)
@@ -1535,23 +1703,33 @@ def cmd_undo(ctx):
         return "Нема чого скасовувати (або минуло понад 30 хв).", None
     u = dict(UNDO)
     UNDO.clear()
+    skipped = 0
     if u["kind"] == "times":
         with QUEUE_LOCK:
             for uid, old in u["data"]:
                 f = find_by_uid(uid)
                 if f is None:
+                    skipped += 1
                     continue
                 if old:
-                    set_schedule(f, datetime.fromisoformat(old))
+                    when = datetime.fromisoformat(old)
+                    if when > datetime.now():
+                        set_schedule(f, when)
+                    else:
+                        skipped += 1  # не запускати пост одразу через застарілий час
                 else:
                     clear_schedule(f)
     elif u["kind"] == "pause":
         A.put(**u["data"])
     elif u["kind"] == "post":
-        f = find_by_uid(u["data"])
-        if f is not None:
-            delete_post(f)
-    return f"↶ Скасовано: {e(u['text'])}", None
+        with QUEUE_LOCK:
+            f = find_by_uid(u["data"])
+            if f is not None:
+                delete_post(f)
+            else:
+                skipped += 1
+    _changed()
+    return f"↶ Скасовано: {e(u['text'])}" + (f". Пропущено {skipped}: пост відсутній або попередній час уже минув." if skipped else ""), None
 
 
 def _times_of(folders):
@@ -1566,11 +1744,15 @@ def error_action(action, uid):
     from queueutil import QUEUE_LOCK, find_by_uid
     from scheduler import get_schedule, scheduled_times, set_schedule
 
+    if action not in ("now","tmr","tomorrow"):
+        return "Ця кнопка недоступна.", None
     folder = find_by_uid(uid)
     if folder is None:
         return "Цього поста вже немає в черзі (можливо, він вийшов).", None
     old = _times_of([folder])
     if action == "now":
+        if not A.load().get("chat_allow_send"):
+            return "Публікацію з чату вимкнено.", None
         when = datetime.now().replace(second=0, microsecond=0)
         text = f"🔁 Пробую опублікувати пост №{folder.name} зараз."
     else:
@@ -1582,7 +1764,13 @@ def error_action(action, uid):
         when = slots[0]
         text = f"🗓 Пост №{folder.name} перенесено на {when:%d.%m о %H:%M}."
     with QUEUE_LOCK:
-        set_schedule(folder, when)
+        folder = find_by_uid(uid)
+        if not folder:
+            return "Пост уже відсутній.", None
+        old = _times_of([folder])
+        if not set_schedule(folder, when):
+            return "Пост уже відсутній.", None
+    _changed()
     remember_undo(text, "times", old)
     return text + " Скасувати — /undo", [[("👁 Картка поста", f"p:{uid}")]]
 
@@ -1622,7 +1810,7 @@ def cmd_plan(ctx):
         lines.append(f"{wd} {it['dt']:%d.%m %H:%M} — {e(song)}" + (" 🌀" if it.get("d8") is not None else ""))
     if len(plan) > 12:
         lines.append(f"… і ще {len(plan) - 12}")
-    token = _remember(PENDING_PLANS, {"items": plan})
+    token = _remember(PENDING_PLANS, {"items": plan, "uid":ctx.uid})
     return "\n".join(lines), [[(f"✅ Створити ці пости ({len(plan)})", f"lb:ask:{token}")], [("✕ Не зараз", "c:menu")]]
 
 
@@ -1648,6 +1836,231 @@ async def cmd_question(ctx):
     return "🎲 Ще одне?", rows
 
 
+# ---------- Додаткові сторінки панелі в Telegram ----------
+def _remote_posts():
+    """Локальний облік переданих у Telegram постів, без нового мережевого запиту."""
+    try:
+        import tg_schedule
+        return tg_schedule.list_scheduled()
+    except Exception:
+        return []
+
+
+def cmd_calendar(ctx):
+    args = list(ctx.args)
+    today = date.today()
+    try:
+        day = date.fromisoformat(args[0]) if args and args[0] not in ("today", "tomorrow") else (
+            today + timedelta(days=1) if args and args[0] == "tomorrow" else today)
+    except ValueError:
+        return "Вкажи дату: <code>/calendar 2027-01-05</code> або /tomorrow.", [[("🏠 Меню", "c:menu calendar")]]
+    if not date(2000,1,2) <= day <= date(2100,12,30):
+        return "Дата поза підтримуваним діапазоном 2000–2100.", None
+    local = [(i["dt"], "local", i["folder"], i["err"], i["uid"]) for i in _queue_items()
+             if i["dt"] and i["dt"].date() == day]
+    remote = [(dt, "cloud", folder, None, None) for folder, dt, _ in _remote_posts() if dt.date() == day]
+    items = sorted(local + remote, key=lambda i: i[0])
+    page, total, off = _page(args[1:], len(items))
+    prefix = f"calendar {day.isoformat()}"
+    lines = [f"📆 <b>{day:%d.%m.%Y} · {_WD[day.weekday()]}</b>",
+             f"Локально: {len(local)} · Telegram: {len(remote)}"]
+    buttons = []
+    for dt, kind, folder, err, uid in items[off:off+PAGE_SIZE]:
+        mark = "☁" if kind == "cloud" else ("❌" if err else "⏰" if dt < datetime.now() else "📋")
+        lines.append(f"{mark} {dt:%H:%M} · {e((_summary(folder) if kind == "local" else _summary_cached(folder))[:180])}")
+        if kind == "local":
+            try:
+                buttons.append((f"№{folder.name} · {dt:%H:%M}", f"p:{uid}"))
+            except OSError:
+                pass
+    if not items:
+        lines.append("На цей день немає запланованих постів.")
+    rows = [buttons[i:i+2] for i in range(0,len(buttons),2)]
+    if total > 1:
+        lines.append(f"Сторінка {page}/{total}")
+        rows.append(_pager(prefix,page,total))
+    rows += [[("◀ День", f"c:calendar {(day-timedelta(days=1)).isoformat()}"),
+              ("День ▶", f"c:calendar {(day+timedelta(days=1)).isoformat()}")],
+             [("Сьогодні", "c:calendar today"), ("Завтра", "c:tomorrow")],
+             [("🔄 Оновити", f"c:{prefix} {page}"), ("🗓 Розклад", "c:menu calendar")]]
+    return "\n".join(lines), rows
+
+
+def cmd_tomorrow(ctx):
+    return cmd_calendar(Ctx(ctx.bot,ctx.uid,["tomorrow",*ctx.args]))
+
+
+def cmd_cloud(ctx):
+    now = datetime.now()
+    posts = [(folder, dt) for folder, dt, _ in _remote_posts() if dt >= now]
+    page, total, off = _page(ctx.args,len(posts))
+    lines = [f"☁ <b>Передано в Telegram · {len(posts)}</b>",
+             "За локальним обліком. Ці публікації Telegram виконає незалежно від роботи ноутбука."]
+    for folder, dt in posts[off:off+PAGE_SIZE]:
+        lines.append(f"· {dt:%d.%m %H:%M} — {e(_summary_cached(folder)[:180])}")
+    if not posts:
+        lines.append("Майбутніх постів у локальному обліку Telegram немає.")
+    rows = []
+    if total > 1:
+        lines.append(f"Сторінка {page}/{total}")
+        rows.append(_pager("cloud",page,total))
+    rows.append([("🔄 Оновити",f"c:cloud {page}"),("🗓 Розклад","c:menu calendar")])
+    return "\n".join(lines), rows
+
+
+def cmd_recent(ctx):
+    import stats
+    posts = stats.published_posts()
+    page,total,off = _page(ctx.args,len(posts))
+    lines = [f"🕘 <b>Архів публікацій · {len(posts)}</b>"]
+    for post in posts[off:off+PAGE_SIZE]:
+        dt = post["dt"]
+        lines.append(f"· {dt:%d.%m %H:%M} · {e(post.get('via',''))} — {e(_summary_cached(post['folder'])[:180])}")
+    if not posts:
+        lines.append("Архів поки порожній.")
+    rows = []
+    if total > 1:
+        lines.append(f"Сторінка {page}/{total}")
+        rows.append(_pager("recent",page,total))
+    rows.append([("🔄 Оновити",f"c:recent {page}"),("📈 Статистика","c:menu stats")])
+    return "\n".join(lines), rows
+
+
+def cmd_health(ctx):
+    from scheduler import is_running, _HEART
+    s = A.load()
+    now = datetime.now()
+    items = _queue_items()
+    overdue = sum(bool(i["dt"] and i["dt"] < now) for i in items)
+    no_time = sum(not i["dt"] for i in items)
+    errors = sum(bool(i["err"]) for i in items)
+    remote = sum(dt >= now for _,dt,_ in _remote_posts())
+    age = max(0,int(time.time()-_HEART.get("t",time.time())))
+    running = is_running()
+    lines = ["🩺 <b>Діагностика Music L.F.</b>",
+             "Планувальник: " + ("✅ запущений" if running else "❌ не запущений"),
+             f"Останній цикл: {age//60} хв {age%60} с тому" if running else "Цикл недоступний",
+             "Локальна черга: " + ("⏸ пауза" if s.get("paused") else "▶ активна"),
+             "Бот і канал: " + ("✅ налаштовано" if botconfig.is_configured() else "⚠ перевір налаштування"),
+             "Захист від сну: " + ("✅ увімкнений" if s.get("keep_awake") else "⚠ вимкнений"),
+             f"Пости: {len(items)} · прострочені {overdue} · без часу {no_time} · помилки {errors}",
+             f"☁ Відкладено в Telegram (майбутні): {remote}"]
+    try:
+        du = shutil.disk_usage(BASE)
+        warn = float(s.get("disk_warn_gb") or 0) * 1024**3
+        lines.append(("⚠ " if warn and du.free < warn else "✅ ") + f"Диск: вільно {_gb(du.free)}")
+    except OSError:
+        lines.append("⚠ Не вдалося перевірити диск")
+    if running and age >= 45*60:
+        lines.append("⚠ Давно не було циклу. Причиною також може бути сон ПК; це не доказ збою.")
+    rows = [[("❌ Помилки","c:queue errors"),("⏰ Прострочені","c:queue due")],
+            [("☁ Telegram","c:cloud"),("🔄 Оновити","c:health")],
+            [("🏠 Меню","c:menu")]]
+    return "\n".join(lines),rows
+
+
+# Sensitive callbacks are one-time, user-bound, and expire.
+_CONFIRM_LOCK = threading.Lock()
+_CONFIRM = {}
+_CONFIRM_TTL = 5 * 60
+
+
+def _ask(ctx, kind, value):
+    with _CONFIRM_LOCK:
+        now = time.monotonic()
+        for token, item in list(_CONFIRM.items()):
+            if now - item["at"] > _CONFIRM_TTL:
+                _CONFIRM.pop(token,None)
+        while len(_CONFIRM) >= 100:
+            _CONFIRM.pop(next(iter(_CONFIRM)))
+        token = secrets.token_hex(8)
+        _CONFIRM[token] = dict(uid=ctx.uid, kind=kind, value=value, at=now)
+    return f"ok:{token}"
+
+
+def _take_confirmation(uid, token):
+    with _CONFIRM_LOCK:
+        item = _CONFIRM.get(token)
+        if not item or item["uid"] != uid:
+            return None
+        _CONFIRM.pop(token)
+        return item if time.monotonic() - item["at"] <= _CONFIRM_TTL else None
+
+
+def cmd_schedule(ctx):
+    from scheduler import get_schedule
+    if len(ctx.args) != 3 or not ctx.args[0].isdigit() or len(ctx.args[0]) > 8:
+        return "Вкажи номер поста та майбутній час на ПК: <code>/schedule 3 2027-01-05 18:30</code>.", [[("📋 Черга","c:queue")]]
+    try:
+        when = datetime.strptime(" ".join(ctx.args[1:]),"%Y-%m-%d %H:%M")
+    except ValueError:
+        return "Не вдалося прочитати дату. Формат: РРРР-ММ-ДД ГГ:ХХ.", None
+    if when <= datetime.now():
+        return "Час має бути в майбутньому.", None
+    from queueutil import QUEUE_LOCK
+    with QUEUE_LOCK:
+        folder = QUEUE / f"{int(ctx.args[0]):03d}"
+        if not folder.is_dir():
+            return "Такого поста вже немає в черзі.", None
+        uid = post_uid(folder)
+        old = get_schedule(folder)
+        label = _summary(folder)[:180]
+    token = _ask(ctx,"schedule",{"post":uid,"old":old,"when":when})
+    return ((f"📅 <b>Призначити час посту №{e(folder.name)}?</b>\n{e(label)}\n"
+            f"Було: {old.strftime('%d.%m %H:%M') if old else 'без часу'}\n"
+            f"Стане: {when:%d.%m.%Y %H:%M} (за годинником ПК)."),
+    [[("✅ Призначити",token),("✕ Скасувати",f"p:{uid}")]])
+
+
+def _schedule_confirm(value):
+    from scheduler import get_schedule,set_schedule,scheduled_times
+    from queueutil import QUEUE_LOCK
+    uid, old, when = value["post"],value["old"],value["when"]
+    with QUEUE_LOCK:
+        folder = find_by_uid(uid)
+        if not folder or get_schedule(folder) != old:
+            return "Черга змінилась. Признач час повторно.", [[("📋 Черга","c:queue")]]
+        if when <= datetime.now():
+            return "Обраний час уже минув. Признач новий.", None
+        if when != old and when in scheduled_times():
+            return "Цей час уже зайнятий іншим постом. Обери інший.", [[("🗓 Розклад","c:week")]]
+        if not set_schedule(folder,when):
+            return "Пост уже недоступний.", None
+        remember_undo(f"час поста №{folder.name}","times",[(uid,old.isoformat() if old else None)])
+        _changed()
+    return post_card(uid,f"✅ Час призначено: {when:%d.%m %H:%M}. /undo — скасувати.")
+
+
+async def _confirm_action(ctx, token):
+    item = _take_confirmation(ctx.uid,token)
+    if not item:
+        return "Підтвердження застаріло або вже використане. Повтори дію.", [[("🏠 Меню","c:menu")]]
+    kind, value = item["kind"],item["value"]
+    if kind == "send":
+        return await do_send(value["uid"],value["target"])
+    if kind == "shift":
+        return await do_shift(value["minutes"], expected=value["times"])
+    if kind == "schedule":
+        return await asyncio.to_thread(_schedule_confirm,value)
+    if kind == "delete":
+        return await asyncio.to_thread(_delete_confirm,ctx,value)
+    return "Ця дія недоступна.",None
+
+
+def _delete_confirm(ctx, uid):
+    from queueutil import QUEUE_LOCK
+    from scheduler import delete_post
+    with QUEUE_LOCK:
+        folder = find_by_uid(uid)
+        if folder is None:
+            return "Пост уже відсутній.", [[("📋 Черга","c:queue")]]
+        name = folder.name
+        ok = delete_post(folder)
+    _changed()
+    text,rows = cmd_queue(ctx)
+    return (f"🗑 Пост №{e(name)} у кошику (7 днів).\n\n" if ok else "Пост уже відсутній.\n\n") + text,rows
+
+
 COMMANDS = {
     "menu": cmd_menu, "start": cmd_menu, "help": cmd_help, "id": cmd_id,
     "status": cmd_status, "next": cmd_next, "queue": cmd_queue, "today": cmd_today,
@@ -1658,12 +2071,15 @@ COMMANDS = {
     "pick": cmd_pick, "week": cmd_week, "find": cmd_find, "post": cmd_post, "shift": cmd_shift,
     "ads": cmd_ads, "files": cmd_files, "question": cmd_question, "plan": cmd_plan, "top": cmd_top, "undo": cmd_undo,
     "pauseday": cmd_pauseday, "caption": cmd_caption,
+    "overdue": cmd_overdue, "unscheduled": cmd_unscheduled,
+    "calendar": cmd_calendar, "tomorrow": cmd_tomorrow, "cloud": cmd_cloud,
+    "recent": cmd_recent, "health": cmd_health, "schedule": cmd_schedule,
 }
 # після цих команд додаємо рядок «Оновити / Меню»
 NO_FOOTER = {"menu", "start", "pause", "pauseday", "caption", "resume", "send", "delay", "dice", "coin", "pick", "id", "help",
-             "find", "post", "shift", "files", "question"}
+             "find", "post", "shift", "files", "question", "schedule"}
 # команди, перед якими варто показати «друкує…» (вони читають диск або питають Telegram)
-SLOW = {"stats", "last", "channel", "subs", "disk", "find", "week", "status", "today", "files", "plan", "top"}
+SLOW = {"stats", "last", "channel", "subs", "disk", "find", "week", "status", "today", "files", "plan", "top", "health", "calendar", "tomorrow", "cloud", "recent", "overdue", "unscheduled", "queue"}
 
 
 class Ctx:
@@ -1697,6 +2113,13 @@ async def _run(name, ctx):
     if rows is None and name not in NO_FOOTER:
         base = "channel" if name == "subs" else name
         rows = [[("🔄 Оновити", f"c:{base}"), ("🏠 Меню", "c:menu")]]
+    if rows and is_viewer(ctx.uid):
+        rows = [[(label,data) for label,data in row
+                 if data.startswith("p:") or (data.startswith("c:") and data[2:].split()
+                     and data[2:].split()[0] in VIEW_ONLY_CMDS)] for row in rows]
+        rows = [row for row in rows if row]
+        if not rows:
+            rows = [[("🏠 Меню","c:menu")]]
     return _clip(text), rows
 
 
@@ -1717,33 +2140,22 @@ def _nl_plan(raw):
         return None
 
 
-def _nl_apply(plan):
-    """Ставить час посту за командою звичайними словами: пост №N або перший без часу (інакше — найближчий)."""
-    from scheduler import QUEUE_LOCK, get_schedule, set_schedule
-
+def _nl_request(ctx, plan):
+    """Розпізнана фраза показує конкретний пост і час перед підтвердженням."""
+    from scheduler import QUEUE_LOCK, get_schedule
     when = plan["when"]
-    queue = list_queue()
-    if plan["post"] is not None:
-        folder = QUEUE / f"{plan['post']:03d}"
-        if not folder.is_dir():
-            return f"Поста №{plan['post']:03d} у черзі немає. Подивись /queue.", None
-    else:
-        free = [f for f in queue if get_schedule(f) is None]
-        folder = free[0] if free else None
-        if folder is None:
-            return ("Усі пости в черзі вже мають час. Скажи, який саме: «пост 3 на завтра о 9» "
-                    "(номер — у /queue)."), None
     with QUEUE_LOCK:
-        set_schedule(folder, when)
-    try:
-        import stats
-
-        what = stats.summary(folder)
-    except Exception:
-        what = ""
-    return (f"✅ Пост №{folder.name} вийде {when:%d.%m (%a)} о {when:%H:%M}.\n{e(what)}"
-            .replace("(Mon)", "(пн)").replace("(Tue)", "(вт)").replace("(Wed)", "(ср)").replace("(Thu)", "(чт)")
-            .replace("(Fri)", "(пт)").replace("(Sat)", "(сб)").replace("(Sun)", "(нд)")), [[("👁 Картка поста", f"p:{post_uid(folder)}")]]
+        queue = list_queue()
+        if plan["post"] is not None:
+            folder = QUEUE / f"{plan['post']:03d}"
+            if not folder.is_dir():
+                return f"Поста №{plan['post']:03d} у черзі немає. Подивись /queue.", None
+        else:
+            folder = next((f for f in queue if get_schedule(f) is None),None)
+            if folder is None:
+                return ("Усі пости в черзі вже мають час. Скажи, який саме: «пост 3 на завтра о 9» "
+                        "(номер — у /queue)."), None
+        return cmd_schedule(Ctx(ctx.bot,ctx.uid,[folder.name,when.strftime("%Y-%m-%d"),when.strftime("%H:%M")]))
 
 
 async def respond(bot, uid, text):
@@ -1756,7 +2168,7 @@ async def respond(bot, uid, text):
             return f"Твій Telegram ID: <code>{uid}</code>", None
         if name in VIEW_ONLY_CMDS and name in COMMANDS:
             return await _run(name, Ctx(bot, uid, args, raw=text or ""))
-        return "🔒 У тебе доступ лише для перегляду: /status, /queue, /today, /stats, /top, /week.", None
+        return "🔒 У тебе доступ лише для перегляду. Доступні команди — /help.", None
     if not is_admin(uid, s):
         if name == "id":
             return f"Твій Telegram ID: <code>{uid}</code>", None
@@ -1773,7 +2185,7 @@ async def respond(bot, uid, text):
             return "Такої команди немає. Список: /help", _menu_rows(s)
         plan = _nl_plan(raw)
         if plan is not None:  # «постав пост на завтра на дев'яту»
-            return await asyncio.to_thread(_nl_apply, plan)
+            return await asyncio.to_thread(_nl_request, Ctx(bot,uid),plan)
         if len(raw) >= 3:  # звичайний текст: шукаємо пісню
             found = await asyncio.to_thread(search, raw[:80])
             if found:
@@ -1810,6 +2222,9 @@ async def respond_callback(bot, uid, data):
         parts = data[2:].split() if data.startswith("c:") else []
         if parts and parts[0] in VIEW_ONLY_CMDS and parts[0] in COMMANDS:
             return await _run(parts[0], Ctx(bot, uid, parts[1:]))
+        if data.startswith("p:"):
+            text, rows = await asyncio.to_thread(post_card, data[2:], readonly=True)
+            return _clip(text), rows
         return "🔒 Доступ лише для перегляду.", None
     if not is_admin(uid, s):
         return None
@@ -1821,13 +2236,18 @@ async def respond_callback(bot, uid, data):
         parts = data.split(":", 2)
         if len(parts) == 3:
             return await asyncio.to_thread(error_action, parts[1], parts[2])
-    elif data.startswith("x:send:"):
-        return await do_send(data[len("x:send:"):])
-    elif data.startswith("x:shift:"):
-        return await do_shift(data[len("x:shift:"):])
+    elif data.startswith("ok:"):
+        return await _confirm_action(Ctx(bot,uid),data[3:])
+    elif data.startswith(("x:send:", "x:shift:")):
+        return "Це старе підтвердження. Повтори команду з меню.", [[("🏠 Меню","c:menu")]]
     elif data.startswith("lf:"):
         parts = data.split(":", 2)
-        if len(parts) == 3 and parts[1] in ("y", "c"):
+        if len(parts) != 3:
+            return "Ця кнопка застаріла.", None
+        pending = PENDING_FILES.get(parts[2])
+        if not pending or pending.get("uid") != uid or time.time()-pending["ts"] > 30*60:
+            return "Ця пропозиція застаріла або належить іншому користувачу.", None
+        if parts[1] in ("y", "c"):
             return await save_file(bot, parts[2], with_caption=parts[1] == "c")
         if len(parts) == 3:
             PENDING_FILES.pop(parts[2], None)
@@ -1840,10 +2260,16 @@ async def respond_callback(bot, uid, data):
     elif data.startswith("mk:"):
         parts = data.split(":", 2)
         if len(parts) == 3:
+            pending = PENDING_MAKE.get(parts[2])
+            if not pending or pending.get("uid") != uid or time.time()-pending["ts"] > 30*60:
+                return "Цей запит уже застарів. Відкрий /files.", None
             return await make_post(parts[2], parts[1])
     elif data.startswith("cv:"):
         parts = data.split(":", 2)
         if len(parts) == 3:
+            pending = PENDING_FILES.get(parts[2])
+            if not pending or pending.get("uid") != uid or time.time()-pending["ts"] > 30*60:
+                return "Ця кнопка застаріла.", None
             return await set_cover(bot, parts[2], parts[1])
     elif data.startswith("cf:"):
         parts = data.split(":", 2)
@@ -1955,6 +2381,8 @@ async def _session(token):
                 await cb.answer()  # одразу прибираємо «годинник» на кнопці
             except Exception:
                 pass
+            if cb.message is None or cb.message.chat.type != "private" or cb.from_user is None:
+                return
             if cb_duplicate(cb.from_user.id, cb.data) or flood_check(cb.from_user.id) is not True:
                 return
             result = await respond_callback(bot, cb.from_user.id, cb.data)
