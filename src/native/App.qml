@@ -56,6 +56,8 @@ QtObject {
     signal playList(var list, int at, string key)   // «Плеєр»: грати список із цього місця
     signal pauseVideos()
     property bool playerFocus: false
+    property bool playerWaveShown: false
+    property bool standbyWaveShown: false
     property string playerFocusLayout: {
         const key = String(pref("pl_focus_layout", "lyrics"))
         return ["lyrics","split","cover","list"].includes(key) ? key : "lyrics"
@@ -96,7 +98,7 @@ QtObject {
     property var flying: ({})
     property var kept: ({})
     property int visit: 0                    // скільки разів міняли вкладку: відповідь для закритої вкладки вже не потрібна
-    readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1, prepare: 1, progress: 1})
+    readonly property var reads: ({state: 1, post: 1, covers: 1, overview: 1, probe: 1, prepare: 1, progress: 1, rail: 1, words: 1, next_preview: 1})
     readonly property var whole: ({td: "week", qs: "items", hs: "items", fv: "videos", bs: "videos", pl: "items", sb: "up", ss: "schema"})   // ознака повного стану
     property var retry: ({})
     property int retryDelay: 1200

@@ -140,6 +140,17 @@ def run(folder):
         crown=win.findChild(QQuickItem,"musicCrown")
         assert crown and crown.isVisible()
         assert planet.property("visualRunning")
+        # The audio analyzer is detached when the globe crown isn't visible.
+        planet.setProperty("lz",math.log(2.5))
+        until(lambda:not js("App.deck.waveRunning"))
+        assert js("App.deck.playing") and br.waveLevels()==[0.,0.,0.,0.]
+        planet.setProperty("lz",0.)
+        until(lambda:js("App.deck.waveRunning"))
+        planet.setProperty("flatMap",True)
+        until(lambda:not js("App.deck.waveRunning"))
+        assert js("App.deck.playing")
+        planet.setProperty("flatMap",False)
+        until(lambda:js("App.deck.waveRunning"))
         js("App.deck.seek(.30)")
         other.show();other.requestActivate()
         until(lambda:not js("App.visualActive") and not planet.property("visualRunning"))
@@ -183,10 +194,19 @@ def run(folder):
         assert not warnings,warnings
         print("OK: real audio, focus loss pauses visual metering and globe without pausing audio, focus return, minimize/tray and lite mode.")
     finally:
-        other.close();other.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
-        br._pool.waitForDone(4000)
+        if js("!!App.deck"):js("App.deck.close()")
+        other.close();other.deleteLater()
+        win.hide();br.set_shown(False)
+        end=time.monotonic()+.25
+        while time.monotonic()<end:app.processEvents();time.sleep(.01)
+        br._media_pool.waitForDone(4000);br._pool.waitForDone(4000)
+        br.savePrefs()
+        end=time.monotonic()+.2
+        while time.monotonic()<end:app.processEvents();time.sleep(.01)
+        win.releaseResources()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+        app.processEvents()
 
 
 if __name__=="__main__":

@@ -232,8 +232,12 @@ def _service(name):
         import tg_schedule
         import todaystudio
 
-        queuestudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
-        return todaystudio.handle
+        def today(data):
+            if data.get("op") != "progress":
+                queuestudio.TG_OK["ok"] = bool(tg_schedule.status()[0])
+            return todaystudio.handle(data)
+
+        return today
     if name == "bs":
         import batchstudio
         import tg_schedule

@@ -15,23 +15,24 @@ Item {
     property int coverEpoch: 0
     readonly property bool currentPage: App.page === "player" && backend.shown
     readonly property bool normalView: currentPage && !App.playerFocus
+    readonly property bool normalListVisible: normalView && !big && (!lyr || split)
     property real normalScroll: 0
     property bool restoringScroll: false
-    onNormalViewChanged: {
-        if(normalView){restoringScroll=true;restoreScroll.restart()}
+    onNormalListVisibleChanged: {
+        if(normalListVisible){restoringScroll=true;restoreScroll.restart()}
         else {restoreScroll.stop();restoringScroll=false}
     }
     Timer {
         id:restoreScroll;interval:1
         onTriggered:{
-            if(p.normalView && list){
+            if(p.normalListVisible && list){
                 list.forceLayout()
                 list.contentY=Math.max(0,Math.min(p.normalScroll,list.contentHeight-list.height))
             }
             p.restoringScroll=false
         }
     }
-    readonly property var activeList: !currentPage ? null : App.playerFocus ? (focusView.item ? focusView.item.trackList : null) : list
+    readonly property var activeList: !currentPage ? null : App.playerFocus ? (focusView.item ? focusView.item.trackList : null) : (normalListVisible ? list : null)
     readonly property real activeRowHeight: App.playerFocus ? 60 : 54
     onActiveListChanged: if (activeList) requestCovers(1)
     readonly property string activeCover: dk ? dk.currentCover : ""
@@ -132,7 +133,9 @@ Item {
         Rectangle { visible: rb.on; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 5; width: 4; height: 4; radius: Theme.r(2); color: Theme.link }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { id: hit; onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
+    Binding { target:App; property:"playerWaveShown"; value:playerHead.waveShown }
     Head {
+        id:playerHead
         visible: p.normalView && !p.big
         audioReactive: !!p.dk && !!p.cur && p.dk.waveVisible && !p.big
         audioPlaying: !!p.dk && p.dk.waveRunning && !p.big
@@ -162,13 +165,13 @@ Item {
             from: Theme.pulse ? Theme.mix(Theme.card, Theme.violet, Theme.dark ? .17 : .07) : Theme.card
             to: Theme.card2
         }
-        RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: p.activeCover; visible: !!p.activeCover }
+        RoundImg { anchors { fill: parent; margins: 1 } radius: Theme.r(15); soft: true; opacity: Theme.dark ? .34 : .22; source: now.visible ? p.activeCover : ""; visible: !!p.activeCover }
         Column {
             x: 24; y: Theme.pulse ? Math.max(24, Math.min(68, (now.height - height) / 2)) : 24
             width: parent.width - 48; spacing: 0
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: now.art; height: width; radius: Theme.r(16); color: Theme.box
                 Icon { anchors.centerIn: parent; name: "note"; size: 60; color: Theme.faint; weight: 1.1; visible: !ac.ready }
-                RoundImg { id: ac; songTitle: p.cur && p.cur.t || "Music L.F."; anchors.fill: parent; radius: Theme.r(16); source: p.activeCover } }
+                RoundImg { id: ac; songTitle: p.cur && p.cur.t || "Music L.F."; anchors.fill: parent; radius: Theme.r(16); source: now.visible ? p.activeCover : "" } }
             Item { width: 1; height: 18 }
             Txt { width: parent.width; text: p.cur ? p.cur.t : "Нічого не грає"; font.pixelSize: Theme.px(22, 19); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws; horizontalAlignment: Text.AlignHCenter }
             Txt { width: parent.width; topPadding: 3; text: p.cur ? p.cur.a || " " : "Обери пісню праворуч"; color: Theme.muted; horizontalAlignment: Text.AlignHCenter }
@@ -197,7 +200,7 @@ Item {
     // ---- список ----
     Item {
         id: box
-        visible: p.normalView && (!p.lyr || p.split)
+        visible: p.normalListVisible
         readonly property real room: parent.width - x - 34
         x: now.x + now.width + 14; y: 108; width: p.split ? Math.round(room * .52) : room; height: now.height
         Card { anchors.fill: parent; radius: Theme.r(16); }
@@ -218,10 +221,10 @@ Item {
         ListView {
             id: list
             objectName: "playerTrackList"
-            onContentYChanged:{if(p.normalView&&!p.restoringScroll)p.normalScroll=contentY;p.requestCovers(100)}
+            onContentYChanged:{if(p.normalListVisible&&!p.restoringScroll)p.normalScroll=contentY;p.requestCovers(100)}
             onHeightChanged:p.requestCovers(100)
             onVisibleChanged:if(visible)p.requestCovers(100)
-            x: 8; y: hr.y + 5; width: parent.width - 16; height: parent.height - y - 8; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.normalView ? p.view : []; cacheBuffer: 54; bottomMargin: 6
+            x: 8; y: hr.y + 5; width: parent.width - 16; height: parent.height - y - 8; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.normalListVisible ? p.view : []; cacheBuffer: 54; bottomMargin: 6
             delegate: Rectangle {
                 id: r
                 required property var modelData; required property int index
@@ -262,7 +265,7 @@ Item {
     }
     // ---- текст пісні ----
     Loader { active: p.normalView && p.lyr; x: p.big ? 34 : p.split ? box.x + box.width + 14 : box.x; y: p.big ? 26 : 108; width: parent.width - x - 34; height: parent.height - y - 26
-        sourceComponent: Lyrics { track: p.cur; dk: p.dk; big: p.big; onGrow: { p.big = !p.big; p.forceActiveFocus() } onHide: p.toggleWords() } }
+        sourceComponent: Lyrics { objectName:"normalLyrics"; track: p.cur; dk: p.dk; big: p.big; onGrow: { p.big = !p.big; p.forceActiveFocus() } onHide: p.toggleWords() } }
 
     Loader {
         id: focusView

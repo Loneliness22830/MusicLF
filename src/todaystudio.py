@@ -380,6 +380,13 @@ def _vacation(days):
 
 def handle(data):
     op, note = data.get("op"), ""
+    if op == "progress":
+        return {"ok": True, **RUN.state()}
+    if op == "next_preview":
+        # Poll only the media card while its probe is being prepared.
+        with frame.shot():
+            now = datetime.now()
+            return {"ok": True, "next": _next(now)}
     if op == "vac_plan":
         return _vacation_plan(_days(data.get("days")))
     if op == "seen":

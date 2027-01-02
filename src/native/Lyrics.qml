@@ -32,15 +32,26 @@ Item {
     property real shift: 0             // підгін часу, секунди
     property bool edit: false
     property bool more: false
+    property int lyricRevision: 0
+    property bool pendingTrack: true
     readonly property bool sync: !!d && d.st === "text" && d.sync
     function load(op, extra) {
+        pendingTrack=false
         if (!track) { st = "idle"; d = null; lines = []; return }
-        const me = ly, p = track.p; if (op !== "pick" && op !== "own") { st = "wait"; if (op !== "find") { d = null; lines = [] } }
-        App.call("ly", Object.assign({op: op || "words", p: p}, extra || {}), r => { if (!me || !me.track || me.track.p !== p || r.st === "skip") return; if (!r.ok) { if (st === "wait") st = "offline"; return } d = r; shift = r.shift || 0; lines = r.lines || []; edit = false; more = false; at = -2; st = r.st; free = false; seek(true) }, ly)
+        const me = ly, p = track.p, rev=++lyricRevision; if (op !== "pick" && op !== "own") { st = "wait"; if (op !== "find") { d = null; lines = [] } }
+        App.call("ly", Object.assign({op: op || "words", p: p}, extra || {}), r => { if (!me || !me.track || me.track.p !== p || me.lyricRevision !== rev) return; if (r.st === "skip") { pendingTrack=true; requestTrack(); return } if (!r.ok) { if (st === "wait") st = "offline"; return } d = r; shift = r.shift || 0; lines = r.lines || []; edit = false; more = false; at = -2; st = r.st; free = false; seek(true) }, ly)
     }
-    onTrackChanged: { edit = false; more = false; wait.restart() }
-    Timer { id: wait; interval: 250; onTriggered: ly.load() }       // швидко гортають пісні — зайвого не питаємо
-    Component.onCompleted: { wait.stop(); load() }
+    // Never start a speculative lyric lookup when the user is in another
+    // window. Explicit edits/searches already initiated may still finish.
+    function requestTrack() {
+        if(pendingTrack && visible && App.visualActive)wait.restart()
+        else wait.stop()
+    }
+    onTrackChanged: { ++lyricRevision; pendingTrack=true; edit = false; more = false; d = null; lines = []; at = -1; st = track ? "wait" : "idle"; requestTrack() }
+    onVisibleChanged: requestTrack()
+    Connections { target:App; function onVisualActiveChanged(){ly.requestTrack()} }
+    Timer { id: wait; interval: 250; onTriggered: if(ly.pendingTrack && ly.visible && App.visualActive)ly.load() }
+    Component.onCompleted: { wait.stop(); if(visible && App.visualActive)load();else pendingTrack=true }
     Component.onDestruction: App.cancelCalls(ly)
     function nudge(v) { shift = v === 0 ? 0 : Math.round((shift + v) * 100) / 100; if (track) App.call("ly", {op: "shift", p: track.p, v: shift}); seek(false) }
 
@@ -50,21 +61,43 @@ Item {
     property real base: 0
     property real stamp: 0
     readonly property real pos: dk ? dk.pos : 0
-    onPosChanged: { base = pos; stamp = Date.now(); if (App.visualActive && !tick.running) seek(false) }
-    Timer { id: tick; interval: 50; repeat: true; running: ly.visible && App.visualActive && ly.sync && !!ly.dk && ly.dk.playing; triggeredOnStart: true; onTriggered: ly.seek(false) }
-    Connections {
-        target: App
-        function onVisualActiveChanged() {
-            if (App.visualActive) { ly.base=ly.pos; ly.stamp=Date.now(); ly.seek(true) }
-            else if (glide.running) glide.stop()
-        }
+    // QMediaPlayer already reports position periodically. Between reports only
+    // wake for a nearby line boundary (or for the two genuinely animated
+    // progress indicators). Do not run a fixed 20 Hz timer on ordinary text.
+    readonly property bool syncActive: visible && App.visualActive && sync && !edit && !more
+    readonly property bool advancing: syncActive && !!dk && dk.playing
+    onPosChanged: {
+        base = pos; stamp = Date.now()
+        if(syncActive) seek(false)
     }
+    onSyncActiveChanged: {
+        if(syncActive) { base=pos; stamp=Date.now(); seek(true) }
+        else { tick.stop(); glide.stop(); back.stop(); free=false }
+    }
+    onAdvancingChanged: {
+        base=pos; stamp=Date.now()
+        if(syncActive) seek(false); else tick.stop()
+    }
+    onKindChanged: if(syncActive) seek(false)
+    Timer { id: tick; objectName:"lyricsSyncTimer"; repeat:false; onTriggered:ly.seek(false) }
     function seek(jump) {
-        now = base + (tick.running ? Math.min(.4, (Date.now() - stamp) / 1000) : 0) - shift + .12
-        if (!sync) return
-        let a = 0, b = lines.length - 1, k = -1
-        while (a <= b) { const m = (a + b) >> 1; if (lines[m][0] <= now) { k = m; a = m + 1 } else b = m - 1 }
-        if (k !== at || jump) { at = k; if (!free) follow(jump) }
+        if (!syncActive) { tick.stop(); return }
+        const age=advancing?Math.max(0,Date.now()-stamp):0
+        now = base + Math.min(.4,age/1000) - shift + .12
+        // A steady line needs no binary search until its time range changes.
+        let k=at
+        if(k < -1 || k>=lines.length || (k>=0 && lines[k][0]>now) || (k+1<lines.length && lines[k+1][0]<=now)) {
+            let a=0,b=lines.length-1;k=-1
+            while(a<=b){const m=(a+b)>>1;if(lines[m][0]<=now){k=m;a=m+1}else b=m-1}
+        }
+        if(k!==at || jump){at=k;if(!free)follow(jump)}
+        tick.stop()
+        if(!advancing || age>=400)return
+        const remaining=400-age
+        const marker = k>=0 && (kind.line || !lines[k][1])
+        const delay = k+1<lines.length ? Math.ceil((lines[k+1][0]-now)*1000) : Infinity
+        const next=Math.min(marker?(Theme.eco?100:50):Infinity,delay)
+        if(next<=remaining){tick.interval=Math.max(16,next);tick.start()}
     }
     readonly property real part: { if (at < 0 || !lines[at]) return 0; const e = at + 1 < lines.length ? lines[at + 1][0] : dk ? dk.len : now; return Math.max(0, Math.min(1, (now - lines[at][0]) / Math.max(.3, e - lines[at][0]))) }
     // ---- прокрутка: іде за піснею; покрутили самі — чекає ----
@@ -75,8 +108,8 @@ Item {
         if (jump || !Theme.motion || Math.abs(to - c) > 1600) list.contentY = to; else { list.contentY = c; glide.from = c; glide.to = to; glide.start() }
     }
     NumberAnimation { id: glide; target: list; property: "contentY"; duration: 480; easing.type: Easing.OutCubic }
-    Timer { id: back; interval: 5000; onTriggered: { ly.free = false; ly.follow(false) } }
-    Timer { id: fit; interval: 0; onTriggered: ly.follow(true) }
+    Timer { id: back; interval: 5000; onTriggered: { ly.free = false; if(ly.syncActive)ly.follow(false) } }
+    Timer { id: fit; interval: 0; onTriggered: if(ly.syncActive)ly.follow(true) }
     onBigChanged: fit.restart(); onCenterLyricsChanged: fit.restart(); onWidthChanged: fit.restart(); onHeightChanged: fit.restart()
 
     // ---- тло ----
@@ -115,10 +148,10 @@ Item {
         y: hd.y + hd.height + 8
         width: Math.max(0,Math.min(parent.width - 56, ly.immersive && ly.centerLyrics ? 1340 : ly.big ? 1200 : 900))
         height: Math.max(0,parent.height - y - (ly.ownTransport ? 74 : 14)); visible: ly.st === "text" && !ly.edit && !ly.more
-        layer.enabled: !Theme.lite && !ly.immersive; layer.effect: MultiEffect { maskEnabled: true; maskSource: fade; maskThresholdMin: .5; maskSpreadAtMin: 1 }
+        layer.enabled: stage.visible && !Theme.lite && !Theme.eco && !ly.immersive; layer.effect: MultiEffect { maskEnabled: true; maskSource: fade; maskThresholdMin: .5; maskSpreadAtMin: 1 }
         ListView {
             id: list
-            anchors.fill: parent; clip: true; boundsBehavior: Flickable.StopAtBounds; model: ly.lines; spacing: ly.kind.gap; cacheBuffer: 1200
+            anchors.fill: parent; clip: true; boundsBehavior: Flickable.StopAtBounds; model: ly.lines; spacing: ly.kind.gap; cacheBuffer: Math.min(480, height * .55)
             topMargin: ly.sync ? height * .30 : height * .09; bottomMargin: ly.sync ? height * .55 : 40
             onMovementStarted: { glide.stop(); if (ly.sync) { ly.free = true; back.stop() } } onMovementEnded: if (ly.free) back.restart()
             WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: e => { glide.stop(); if (ly.sync) { ly.free = true; back.restart() } list.contentY = Math.max(list.originY - list.topMargin, Math.min(list.originY + list.contentHeight + list.bottomMargin - list.height, list.contentY - e.angleDelta.y * .8)) } }
@@ -149,7 +182,7 @@ Item {
                     Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 220 } }
                     layer.enabled: ln.on && !!ln.k.glow && Theme.dark && !Theme.lite; layer.effect: MultiEffect { shadowEnabled: true; shadowColor: Theme.accent; shadowBlur: 1; shadowScale: 1; shadowHorizontalOffset: 0; shadowVerticalOffset: 0; blurMax: 28; brightness: .05 } }
                 // «Орбіта»: тонка лінія, що дотягується до кінця рядка
-                Rectangle { visible: !!ln.k.line && ln.on && !ln.gap; y: tx.height + 5; width: Math.max(2, tx.contentWidth * ly.part); height: 1.5; color: Theme.accent2; Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: 3; color: Theme.accent2 } }
+                Rectangle { visible: !!ln.k.line && ln.on && !ln.gap; y: tx.height + 5; width: visible ? Math.max(2, tx.contentWidth * ly.part) : 0; height: 1.5; color: Theme.accent2; Rectangle { anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 6; height: 6; radius: 3; color: Theme.accent2 } }
                 // програш: три крапки наповнюються
                 Row { visible: ln.gap && ly.sync; spacing: 9; x: ln.mid ? (ln.width - width) / 2 : ln.pad; anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: 3; Rectangle { required property int index; readonly property real f: ln.on ? Math.max(0, Math.min(1, ly.part * 3 - index)) : 0; width: ln.on ? 12 : 6; height: width; radius: Theme.r(width / 2); color: ln.on ? Theme.mix(Theme.a(Theme.text, .22), Theme.link, f) : Theme.a(Theme.text, .22); scale: ln.on && f > 0 && f < 1 ? 1.2 : 1; Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 200 } } } } }

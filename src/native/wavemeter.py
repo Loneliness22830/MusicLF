@@ -31,7 +31,11 @@ _FORMATS = {
 def _bins(length, rate):
     hz = np.fft.rfftfreq(length, 1 / rate)
     indices = np.minimum(BANDS - 1, np.maximum(0, np.searchsorted(_EDGES, hz, side="right") - 1))
-    return np.hanning(length), hz, indices
+    # Slices replace three per-buffer boolean mask allocations. FFT bins
+    # are monotonically ordered; the original half-open frequency ranges
+    # remain identical, including the Nyquist bin.
+    cuts = tuple(int(np.searchsorted(hz, x, side="left")) for x in (250, 2200))
+    return np.hanning(length), indices, cuts
 
 
 def audio_features(buffer):
@@ -54,34 +58,42 @@ def audio_features(buffer):
     sig = raw[:n * channels].reshape(n, channels)
     if n > 4096:
         sig = sig[-4096:]
-    sig = np.clip((sig.astype(np.float32) - off) / scale, -1, 1)
-    sig = np.nan_to_num(sig, nan=0., posinf=0., neginf=0.)
+    # Deinterleave once, with samples contiguous for per-channel FFT.
+    # Integer PCM is finite and already in range, so no cleanup or clipping.
+    sig = np.array(sig.T, dtype=np.float32, order="C", copy=True)
+    if off:
+        sig -= off
+    if scale != 1.0:
+        sig *= 1.0 / scale
+    if dtype is np.float32:
+        np.clip(sig, -1, 1, out=sig)
+        np.nan_to_num(sig, copy=False, nan=0., posinf=0., neginf=0.)
     rms = float(np.sqrt(np.mean(sig * sig)))
     if rms < 0.00005:
         return _SILENT
     amp = min(1.0, math.pow(rms, .6) * 1.65)
-    length = len(sig)
+    length = sig.shape[1]
     if length < 32:
         return (amp, 0., 0., 0.) + (0.,) * BANDS
     # At most 2048 samples per FFT; choose a consecutive interval to avoid aliasing.
-    sig = sig[-2048:]
-    length = len(sig)
-    window, hz, indices = _bins(length, rate)
-    centered = (sig - sig.mean(axis=0)) * window[:, None]
-    power = (np.abs(np.fft.rfft(centered, axis=0)) ** 2).mean(axis=1)
+    sig = sig[:, -2048:]
+    length = sig.shape[1]
+    window, indices, cuts = _bins(length, rate)
+    centered = (sig - sig.mean(axis=1, keepdims=True)) * window
+    power = (np.abs(np.fft.rfft(centered, axis=-1)) ** 2).mean(axis=0)
     power[0] = 0
     total = float(power.sum())
     if total <= 1e-12:
         return (amp, 0., 0., 0.) + (0.,) * BANDS
 
     def band(lo, hi):
-        part = float(power[(hz >= lo) & (hz < hi)].sum()) / total
+        part = float(power[lo:hi].sum()) / total
         return min(1., amp * math.sqrt(max(0., part)) * 1.2)
 
     # Log-spaced frequency bars; one FFT powers both the headline and planet.
     energy = np.bincount(indices, weights=power, minlength=BANDS) / total
     bars = np.minimum(1., amp * np.sqrt(np.maximum(energy, 0.)) * 2.4)
-    return (amp, band(0, 250), band(250, 2200), band(2200, rate / 2 + 1)) + tuple(map(float, bars))
+    return (amp, band(0, cuts[0]), band(cuts[0], cuts[1]), band(cuts[1], len(power))) + tuple(map(float, bars))
 
 
 def audio_levels(buffer):

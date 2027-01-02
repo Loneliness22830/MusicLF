@@ -10,28 +10,53 @@ Item {
     property real now: Date.now()
     property var plan: null
     property int days: 14
+    property real lastFullAt: 0
+    property bool refreshingSelf: false
     readonly property bool wide: width > (Theme.clay?970:1020)
     readonly property var nx: s ? s.next : null
     readonly property bool late: !!nx && nx.ts < now + skew
     readonly property var ink: ({queue: Theme.accent, tg: Theme.tg, ad: Theme.warn, ask: Theme.ash, test: Theme.warn, bad: Theme.bad, late: Theme.bad, done: Theme.text})
     readonly property var kinds: ({queue: "черга програми", tg: "відкладено в Telegram", ad: "реклама", ask: "питання дня", test: "тестовий канал", bad: "з помилкою", done: "вже вийшло"})
-    function act(op, extra) { App.call("td", Object.assign({op: op}, extra || {}), r => { if (r.week !== undefined) take(r) }) }
+    function act(op, extra) { App.call("td", Object.assign({op: op}, extra || {}), r => { if (r.week !== undefined) take(r) }, t) }
     function take(r) {
         const busy = s && s.job
-        s = r; skew = Math.abs(r.now - Date.now()) < 3000 ? 0 : r.now - Date.now()
-        if (busy && !s.job) { plan = null; App.refresh() }
+        s = r; lastFullAt=Date.now(); skew = Math.abs(r.now - Date.now()) < 3000 ? 0 : r.now - Date.now()
+        if (busy && !s.job) { plan = null; refreshingSelf=true; App.refresh(); refreshingSelf=false }
         if (!s.job && s.msg && s.msg.kind === "ok") { App.toast(s.msg.text, ""); s.msg = null; App.call("td", {op: "seen"}) }   // збій лишається на сторінці, поки його не прочитають
-        poll.interval = s.job ? 700 : s.next && s.next.vpath && !s.next.probe ? 1200 : 20000; poll.restart()
+        poll.interval = s.job ? 700 : s.next && s.next.vpath && !s.next.probe ? 1200 : 20000; if(App.visualActive)poll.restart()
     }
     function openPost(id) { App.openPost(id) }
     function wait(x) {
         x = Math.max(0, Math.round(x / 1000)); const d = Math.floor(x / 86400); x -= d * 86400
         return (d ? d + " дн. " : "") + App.p2(Math.floor(x / 3600)) + ":" + App.p2(Math.floor(x / 60) % 60) + (d ? "" : ":" + App.p2(x % 60))
     }
-    Component.onCompleted: App.open("td", null, r => { if (r.week !== undefined) take(r) })
-    Connections { target: App; function onRefresh() { if (t.s && !t.s.job) t.act("state") } }
-    Timer { id: poll; interval: 20000; onTriggered: { if (!App.foreground) { restart(); return } t.act("state") } }
-    Timer { interval: 1000; running: App.foreground; repeat: true; onTriggered: { t.now = Date.now(); if (t.nx) { const d = Math.round((t.nx.ts - t.now - t.skew) / 1000); if (d === -3 || d === -20) t.act("state") } } }
+    Component.onCompleted: App.open("td", null, r => { if (r.week !== undefined) take(r) }, null, t)
+    Component.onDestruction: App.cancelCalls(t)
+    function pollNow(fresh) {
+        if(!App.visualActive)return
+        if(!s){act("state");return}
+        if(s.job) {
+            App.call("td",{op:"progress"},r=>{
+                if(!r.ok){if(App.visualActive)poll.restart();return}
+                if(r.job){s=Object.assign({},s,{job:r.job});if(App.visualActive)poll.restart()}
+                else act("state")
+            },t)
+        } else if(!fresh && Date.now()-lastFullAt<20000 && s.next && s.next.vpath && !s.next.probe) {
+            App.call("td",{op:"next_preview"},r=>{
+                if(!r.ok || !s || !s.next || !r.next || r.next.id!==s.next.id || r.next.ts!==s.next.ts){act("state");return}
+                s=Object.assign({},s,{next:r.next})
+                poll.interval=r.next.vpath&&!r.next.probe?1200:20000
+                if(App.visualActive)poll.restart()
+            },t)
+        } else act("state")
+    }
+    Connections {
+        target: App
+        function onRefresh(){if(App.visualActive && !t.refreshingSelf && t.s && !t.s.job)t.act("state")}
+        function onVisualActiveChanged(){if(App.visualActive){t.now=Date.now();if(t.s)t.pollNow(true)}else poll.stop()}
+    }
+    Timer { id: poll; interval: 20000; onTriggered: t.pollNow(false) }
+    Timer { interval: 1000; running: App.visualActive; repeat: true; onTriggered: { t.now = Date.now(); if (t.nx && !t.s.job) { const d = Math.round((t.nx.ts - t.now - t.skew) / 1000); if (d === -3 || d === -20) t.act("state") } } }
 
     component Panel: Item {
         id: pn

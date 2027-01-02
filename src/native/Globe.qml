@@ -26,7 +26,11 @@ Item {
     property real lat: 28
     property var pin: App.pref("globe_home", [30.5, 50.4])
     property string wave                     // хвиля наступної пісні (картинка 180×1)
-    readonly property bool musicPlaying: !!App.deck && App.deck.waveRunning && !g.still && !g.flat && !Theme.lite && g.zoom < 1.8
+    // At deep zoom/flat map the music crown is not drawn. Release the
+    // decoder tap entirely, not just the crown animation.
+    readonly property bool wantsMusic: g.visible && !g.still && !g.flat && !Theme.lite && g.zoom < 1.8
+    Binding { target:App; property:"standbyWaveShown"; value:g.wantsMusic }
+    readonly property bool musicPlaying: g.wantsMusic && !!App.deck && App.deck.waveRunning
     property real musicMix: 0
     property var musicBands: Array(24).fill(0)
     function resetMusic() { musicMix=0; musicBands=Array(24).fill(0) }

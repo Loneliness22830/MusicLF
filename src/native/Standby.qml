@@ -16,13 +16,14 @@ Rectangle {
     readonly property color dim: Theme.ash
     readonly property color edge: Theme.nightEdge
     readonly property var bars: [Theme.nightAccent, Theme.nightAccent2, Theme.paper, Theme.nightTone]
-    function take(r) { if (r.ok) { if (s && !s.old && r.last > s.last) globe.fire(); s = r; const k = r.now - Date.now(); skew = Math.abs(k) < 3000 ? 0 : k; if (r.next && r.next.wait && !r.old) soon.restart() } }
-    function load() { App.call("sb", {op: "state"}, take) }
-    Component.onCompleted: App.open("sb", null, take)
+    function take(r) { if (r.ok) { if (s && !s.old && r.last > s.last) globe.fire(); s = r; const k = r.now - Date.now(); skew = Math.abs(k) < 3000 ? 0 : k; if (App.visualActive && r.next && r.next.wait && !r.old) soon.restart() } }
+    function load() { App.call("sb", {op: "state"}, take, sb) }
+    Component.onDestruction: App.cancelCalls(sb)
+    Component.onCompleted: App.open("sb", null, take, null, sb)
     Timer { id: soon; interval: 1500; onTriggered: sb.load() }     // хвиля пісні ще рахується
     Connections { target: App; function onRefresh() { if(App.visualActive)sb.load() } function onVisualActiveChanged(){if(App.visualActive){sb.now=Date.now();sb.load()}else soon.stop()} }
     Timer { interval: App.visualActive?15000:60000; running: App.foreground; repeat: true; onTriggered: sb.load() }
-    Timer { interval: 1000; running: App.foreground; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d < 0 && d > -150 && d % 4 === 0) sb.load() } } }
+    Timer { interval: 1000; running: App.visualActive; repeat: true; onTriggered: { sb.now = Date.now(); if (s && s.next) { const d = Math.round((s.next.ts - sb.now - skew) / 1000); if (d < 0 && d > -150 && d % 4 === 0) sb.load() } } }
     readonly property string clock: { const d = new Date(now); return App.p2(d.getHours()) + ":" + App.p2(d.getMinutes()) + ":" + App.p2(d.getSeconds()) }
     readonly property string wait: {
         if (!s) return "—"; if (!s.next) return "немає"

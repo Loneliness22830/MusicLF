@@ -30,11 +30,15 @@ Item {
         m.ask(op,label+"?\n"+target.name+" · ID "+target.uid,fields)
     }
     readonly property var review: ["pending","warning_failed","mute_failed","warning_sending","mute_sending"]
-    readonly property var event: st.items.find(x => x.id === selected) || null
-    readonly property var rows: st.items.filter(x => filt === "all" || review.includes(x.status))
+    property var journalItems: []
+    property string journalVersion: ""
+    readonly property var event: journalItems.find(x => x.id === selected) || null
+    readonly property var rows: journalItems.filter(x => filt === "all" || review.includes(x.status))
     function take(r, op) {
         busy = false
         if (!r.ok) return
+        const signature=JSON.stringify(r.items || [])
+        if(signature!==journalVersion){journalVersion=signature;journalItems=r.items || []}
         st = r
         if (op === "user_info") { userInfo=r.user_info || null; userMinutes.text=String(r.mute_minutes || 15) }
         if (!loaded || op === "connect" || op === "settings") {
@@ -52,7 +56,7 @@ Item {
     function request(op, values) {
         if (busy) return
         busy = true
-        App.call("md", Object.assign({op: op}, values || {}), r => take(r, op))
+        App.call("md", Object.assign({op: op}, values || {}), r => take(r, op), m)
     }
     function ask(op, label, values) {
         if (busy) return
@@ -65,7 +69,9 @@ Item {
         return ({pending:"На розгляді", auto_deleted:"Автовидалено", deleted:"Видалено", warned:"Попереджено", muted:"Мут", unmuted:"Мут знято", auto_warned:"Автопопередження", auto_muted:"Автомут", warning_failed:"Помилка попередження", mute_failed:"Помилка муту", warning_sending:"Попередження — перевірити", mute_sending:"Мут — перевірити", rules_sent:"Правила надіслано", ping_sent:"Перевірка /ping", test_sent:"Тест надіслано", paired:"Приватний доступ", private_view:"Приватне меню", private_denied:"Доступ відхилено", pair_created:"Код створено", revoked:"Доступ відкликано", strike_reset:"Попередження скинуто", settings_saved:"Налаштовано", service_started:"Запущено", service_stopped:"Зупинено", action_failed:"Дія не виконана", banned:"Заблоковано", dismissed:"Пропущено", unbanned:"Розблоковано"})[k] || k
     }
     Component.onCompleted: request("state")
-    Timer { interval: 5000; repeat: true; running: App.foreground && m.loaded; onTriggered: if (!m.busy && !m.confirm) m.request("state") }
+    Component.onDestruction: App.cancelCalls(m)
+    Connections { target: App; function onVisualActiveChanged(){if(App.visualActive && m.loaded && !m.busy && !m.confirm)m.request("state")} }
+    Timer { interval: App.visualActive ? 5000 : 30000; repeat: true; running: App.foreground && m.loaded; onTriggered: if (!m.busy && !m.confirm) m.request("state") }
     Head {
         x: 34; y: 26; width: parent.width - 68
         title: "Модерація"
@@ -89,7 +95,7 @@ Item {
             id: sidebar; x: 12; y: 12; width: Math.max(230, Math.min(journal.width * .4, 330)); height: journal.height - 24
             Seg { value: m.filt; cell: 31; items: [{k:"pending",t:"На розгляді"},{k:"all",t:"Усі"}]; onPicked: k => {m.filt=k; m.selected=m.rows.length ? m.rows[0].id : ""} }
             ListView {
-                id: events; y: 43; width: parent.width; height: parent.height - y; clip: true; spacing: 5; model: m.rows
+                id: events; y: 43; width: parent.width; height: parent.height - y; clip: true; spacing: 5; model: journal.visible ? m.rows : []
                 delegate: Rectangle {
                     id: row; required property var modelData; width: events.width; height: 72; radius: Theme.r(9)
                     color: m.selected === modelData.id ? Theme.mix(Theme.card,Theme.accent,Theme.selK) : hover.hovered ? Theme.fill : "transparent"
@@ -136,7 +142,7 @@ Item {
     }
     Card {
         id: strikeCard; x: 34; y: 154; width: parent.width - 68; height: parent.height-y-24; radius: Theme.r(16); visible: m.view === "warnings"
-        ListView { id: strikeList; x: 14; y: 14; width: parent.width-28; height: parent.height-28; clip: true; spacing: 7; model: m.st.strikes || []
+        ListView { id: strikeList; x: 14; y: 14; width: parent.width-28; height: parent.height-28; clip: true; spacing: 7; model: strikeCard.visible ? m.st.strikes || [] : []
             delegate: Rectangle { id: strikeRow; required property var modelData; width: strikeList.width; height: 72; radius: Theme.r(10); color: Theme.field; border.color: Theme.line
                 Txt { x: 12; y: 10; width: parent.width-140; text: strikeRow.modelData.name + " · ID "+strikeRow.modelData.uid+" · " + strikeRow.modelData.count + "/3"; font.weight: 600 }
                 Txt { x: 12; y: 39; width: parent.width-140; text: "Останнє: " + strikeRow.modelData.last.replace("T"," "); color: Theme.muted; font.pixelSize: 12 }
@@ -185,7 +191,7 @@ Item {
                 title:"Мути й бани в журналі"; note:"Перевіряй поточний статус перед дією"
                 Txt { visible:!(m.st.sanctions || []).length; text:"Активних записів немає"; color:Theme.muted }
                 Repeater {
-                    model:m.st.sanctions || []
+                    model:users.visible ? m.st.sanctions || [] : []
                     Row {
                         required property var modelData
                         width:parent.width; height:40; spacing:8

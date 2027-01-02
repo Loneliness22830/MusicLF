@@ -6,6 +6,7 @@ Item {
     property string title
     property bool audioReactive: false
     property bool audioPlaying: audioReactive
+    readonly property bool waveShown: visible && Theme.pulse && !Theme.lite && ribbon.width >= 210
     property string sub
     default property alias extra: right.data
     width: parent ? parent.width : 0; height: 74
@@ -19,6 +20,7 @@ Item {
         Tip { text: "Назад: " + App.name(App.hist[App.hist.length - 1] || ""); shown: bh.hovered }
     }
     PulseWave {
+        id:ribbon
         x: heading.x + heading.implicitWidth + 34; y: -21
         width: Math.max(0, h.width - x - right.width - 24); height: 72
         reactive: h.audioReactive

@@ -80,12 +80,14 @@ def run(root):
         for t in ts:t.start()
         for t in ts:t.join(4)
         assert len(probe_calls)==1 and len(out)==5 and all(x["format"]["duration"]=="1.0" for x in out)
-    import batchstudio as bs, playerstudio, filesview, queuestudio, newstudio, adstudio, historystudio, settingsstudio
+    import batchstudio as bs, playerstudio, filesview, queuestudio, newstudio, adstudio, historystudio, settingsstudio, todaystudio
     # Progress requests must never scan libraries, drafts, archive or full settings.
-    for mod in (bs,queuestudio,newstudio,adstudio,historystudio,settingsstudio):
+    for mod in (bs,queuestudio,newstudio,adstudio,historystudio,settingsstudio,todaystudio):
         with patch.object(mod,"state",side_effect=AssertionError("full state read on progress")):
             r=mod.handle({"op":"progress"})
             assert r["ok"] and "job" in r and "msg" in r
+    with patch.object(todaystudio,"state",side_effect=AssertionError("full scan for next preview")),patch.object(todaystudio,"_next",return_value={"id":"fixture","probe":True}):
+        assert todaystudio.handle({"op":"next_preview"})["next"]["probe"]
     # Native files tab no longer warms up to 150 browser-only transcodes.
     import tgview
     lib={"videos":[{"path":vd/"dummy.mp4","rel":"video/dummy.mp4","name":"dummy.mp4","size":100,"mtime":0}],"songs":[],"busy":[],"dirs":(vd,md)}
@@ -187,13 +189,29 @@ def run(root):
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=c=teal:s=320x180:r=24","-t","4","-c:v","libx264","-threads","1","-pix_fmt","yuv420p",str(clip)],check=True,timeout=20)
         old=time.time()-120;os.utime(clip,(old,old));library.invalidate()
         # Main navigation loads real data through each affected page.
-        for page in ("batch","files","queue","new","ads","history","settings"):
+        for page in ("batch","files","queue","new","ads","history","today","settings"):
             js("App.go("+repr(page)+")")
             until(lambda:js("App.page==="+repr(page)+" && pages.item!==null"))
             if page=="settings":
                 until(lambda:js("!!pages.item.vals"))
             else:
                 until(lambda:js("!!pages.item.s"))
+            if page=="today":
+                # Actual page should not rebuild the dashboard at each job tick.
+                with todaystudio.RUN._lock:
+                    todaystudio.RUN.job={"label":"Test","step":"Initial","t0":time.time()}
+                js("pages.item.act('state')")
+                until(lambda:js("!!pages.item.s.job"))
+                with patch.object(todaystudio,"state",wraps=todaystudio.state) as full:
+                    with todaystudio.RUN._lock:
+                        todaystudio.RUN.job["step"]="RAM progress"
+                    js("pages.item.pollNow(false)")
+                    until(lambda:js("pages.item.s.job.step==='RAM progress'"))
+                    assert full.call_count==0,full.call_count
+                    with todaystudio.RUN._lock:todaystudio.RUN.job=None
+                    js("pages.item.pollNow(false)")
+                    until(lambda:js("!pages.item.s.job"))
+                    assert full.call_count==1,full.call_count
             if page=="files":
                 rel=clip.relative_to(root).as_posix()
                 until(lambda:js("pages.item.s.videos.length===1"))
@@ -215,7 +233,7 @@ def run(root):
                 js("pages.item.lab=false")
             settle(.08)
         assert not warnings,warnings
-        print("OK: isolated settings/state, nonblocking bounded cache, one scan across 5 callers, one metadata read and one concurrent ffprobe, 6 RAM-only progress endpoints, native no speculative transcode, visible-only covers, async media switch, video preview/sound lab, affected tabs.")
+        print("OK: isolated settings/state, nonblocking bounded cache, one scan across 5 callers, one metadata read and one concurrent ffprobe, 7 RAM-only progress endpoints, native no speculative transcode, visible-only covers, async media switch, video preview/sound lab, affected tabs.")
     finally:
         br._media_pool.waitForDone(4000);br._pool.waitForDone(4000)
         engine.deleteLater();QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)

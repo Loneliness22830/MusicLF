@@ -18,10 +18,9 @@ Item {
     property bool askOff: false
     property var st: ({})
     function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }, rail) }
-    Component.onCompleted: load()
     Component.onDestruction: App.cancelCalls(rail)
-    Timer { interval: 15000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: rail.load() }
-    Connections { target: App; function onPageChanged() { rail.load() } function onRefresh() { rail.load() } }
+    Timer { interval: App.visualActive ? 15000 : 60000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: rail.load() }
+    Connections { target: App; function onPageChanged() { if(App.visualActive)rail.load() } function onRefresh() { if(App.foreground)rail.load() } function onVisualActiveChanged() { if(App.visualActive)rail.load() } }
 
     Loader {x:panel.x;y:panel.y;width:panel.width;height:panel.height;z:-1;active:Theme.clay&&panel.visible;sourceComponent:Relief {tint:Theme.side;lower:Theme.mix(Theme.side,"#101e2a",.28);round:panel.radius;depth:5;stroke:Theme.railHair}}
     Rectangle {

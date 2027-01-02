@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 os.environ.update(QT_QUICK_BACKEND="software")
 SRC=Path(__file__).resolve().parents[1]/"src"
 sys.path[:0]=[str(SRC/"native"),str(SRC)]
-from PySide6.QtCore import QCoreApplication,QEvent,QUrl,Qt
+from PySide6.QtCore import QCoreApplication,QEvent,QUrl,Qt,QObject
 from PySide6.QtQml import QQmlApplicationEngine,QQmlExpression
 from PySide6.QtQuick import QQuickWindow,QQuickItem
 from PySide6.QtGui import QWindow
@@ -129,7 +129,20 @@ def run(root):
             assert find(focus(),"focusCoverLoader").property("active") == (mode=="cover")
             assert js("App.deck.waveVisible") == (mode=="cover")
             if mode=="lyrics":
-                until(lambda:find(focus(),"focusLyrics").property("st")=="text")
+                ly=find(focus(),"focusLyrics")
+                until(lambda:ly.property("st")=="text")
+                # Long ordinary line: no fixed 20-Hz timer between player reports.
+                tick=ly.findChild(QObject,"lyricsSyncTimer")
+                assert tick is not None and not tick.property("repeat")
+                js("App.deck.seek(.25)")
+                until(lambda:ly.property("at")==3)
+                assert not tick.property("running"),(ly.property("now"),ly.property("at"))
+                # Pause, backward seek, resume: correct line without a timer.
+                js("App.deck.pause();App.deck.seek(.025)")
+                until(lambda:ly.property("at")==0)
+                assert not tick.property("running")
+                js("App.deck.play()")
+                until(lambda:ly.property("at")==1)
             shot(mode)
         assert len(response_calls)==1,response_calls
         # Theme changes, even on a top-navigation and clay theme, keep the
@@ -161,6 +174,19 @@ def run(root):
         settle(.3)
         assert abs(find(win.contentItem(),"playerTrackList").property("contentY")-normal_scroll)<60
         assert find(win.contentItem(),"mainRail").property("active") or find(win.contentItem(),"mainTopNav").property("active")
+        # Ordinary reader hides the actual list model, restores its prior scroll.
+        phase[0]="normal lyrics hidden list"
+        js("pages.item.toggleWords()")
+        until(lambda:find(win.contentItem(),"normalLyrics") is not None)
+        assert not js("pages.item.normalListVisible")
+        assert find(win.contentItem(),"playerTrackList").property("count")==0
+        js("pages.item.big=true")
+        until(lambda:not js("App.deck.waveRunning"))
+        js("pages.item.big=false;pages.item.toggleWords()")
+        until(lambda:js("pages.item.normalListVisible"))
+        settle(.2)
+        assert find(win.contentItem(),"playerTrackList").property("count")==120
+        assert abs(find(win.contentItem(),"playerTrackList").property("contentY")-normal_scroll)<60
         assert json.loads(br.pref("pl_focus_layout"))=="cover"
         # Maximize, F11, F11 returns to the same maximized state.
         phase[0]="maximize"; win.showMaximized();settle()
