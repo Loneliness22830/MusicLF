@@ -29,7 +29,7 @@ Item {
         id: mp
         videoOutput: out
         onPlayingChanged: if (mp.playing) App.hush()
-        audioOutput: AudioOutput { id: ao; volume: App.vol }
+        audioOutput: AudioOutput { id: ao; device: App.audioDevice; volume: App.vol }
         onErrorOccurred: (e, text) => { App.toast("Відео не відкривається тут — відкрий папку поста", "error") }
         onMediaStatusChanged: if (mp.mediaStatus === MediaPlayer.EndOfMedia) { mp.position = 0 }
     }

@@ -57,7 +57,7 @@ Window {
     Connections { target: App; function onAskSetup(k) { setup.only = k; setup.on = true } }
     Loader { id: pinScreen; anchors.fill: parent; active: root.locked && backend.shown; source: "Lock.qml"; z: 40; onLoaded: item.forceActiveFocus() }
 
-    // звук: QtMultimedia завантажується лише тоді, коли вперше щось вмикають
+    // Програвачі створюються лише при першому відтворенні; App відстежує аудіовиходи.
     Loader { id: sound; active: false; source: "Sound.qml" }
     Loader { id: deck; active: false; source: "Deck.qml"; onLoaded: App.deck = item }
     Connections {

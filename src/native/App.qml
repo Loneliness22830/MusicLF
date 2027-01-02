@@ -1,5 +1,7 @@
 pragma Singleton
 import QtQuick
+import QtMultimedia
+import "audioRouting.js" as AudioRouting
 
 // Зв'язок із логікою програми: App.call("qs", {op: "state"}, відповідь => …). Робота йде у фоні, вікно не завмирає.
 QtObject {
@@ -61,6 +63,21 @@ QtObject {
     property bool songOn: false
     property real vol: pref("vol", .8)                // гучність — одна на всю програму
     function setVol(v) { vol = v; setPref("vol", v) }
+    // One event-driven output route for the whole application. Qt refreshes
+    // these value objects on hot-plug and Windows default-device changes.
+    property MediaDevices outputDevices: MediaDevices {}
+    property string audioPreference: String(pref("audio_output", "") || "")
+    readonly property var audioRoute: AudioRouting.resolve(outputDevices.audioOutputs,
+                                                            outputDevices.defaultAudioOutput,
+                                                            audioPreference)
+    readonly property var audioDevice: audioRoute.device
+    function setAudioOutput(k) {
+        const id = String(k || "")
+        if (!audioRoute.rows.some(x => x.k === id)) return
+        audioPreference = id
+        setPref("audio_output", id)
+    }
+
 
     // ---- запити. Однакові запити на читання, що ще в дорозі, не повторюються; остання відповідь кожної вкладки
     // запам'ятовується — наступного разу вкладка відкривається одразу з нею, а свіже доходить слідом.

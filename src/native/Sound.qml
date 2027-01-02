@@ -27,7 +27,7 @@ Item {
     function stop() { ++serial; preparing=false; wanted=false; mp.stop(); mp.source = ""; App.song = "" }
     MediaPlayer {
         id: mp
-        audioOutput: AudioOutput { volume: App.vol }
+        audioOutput: AudioOutput { device: App.audioDevice; volume: App.vol }
         onPlayingChanged: App.songOn = mp.playing
         onErrorOccurred: (e, text) => App.toast("Пісня не відкривається: " + text, "error")
     }

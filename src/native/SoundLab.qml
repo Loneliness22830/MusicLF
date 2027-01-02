@@ -60,7 +60,7 @@ Item {
     }
 
     MediaPlayer { id: vp; videoOutput: vo; onMediaStatusChanged: { if (vp.mediaStatus === MediaPlayer.EndOfMedia && l.pick && l.wanted) l.run() } }
-    MediaPlayer { id: ap; audioOutput: AudioOutput { volume: App.vol }
+    MediaPlayer { id: ap; audioOutput: AudioOutput { device: App.audioDevice; volume: App.vol }
         onMediaStatusChanged: if (l.sync && (ap.mediaStatus === MediaPlayer.LoadedMedia || ap.mediaStatus === MediaPlayer.BufferedMedia)) { l.sync = false; if (l.b <= l.a || l.b > l.d) l.spot(); if(l.wanted)l.run() } }
     Timer { interval: 100; repeat: true; running: ap.playing; onTriggered: if (l.span > 0 && ap.position / 1000 >= l.off + l.span) ap.pause() }
     Connections { target: App; function onPlaySong() { l.halt() } function onPauseVideos() { l.halt() } }

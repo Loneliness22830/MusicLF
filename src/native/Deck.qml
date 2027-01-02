@@ -75,7 +75,8 @@ Item {
     function close() { ++prepareSeq; preparing=false; wantPlay=false; mp.stop(); mp.source = ""; at = -1; list = []; order = []; key = "" }
     MediaPlayer {
         id: mp
-        audioOutput: AudioOutput { volume: App.vol }
+        objectName: "deckMediaPlayer"
+        audioOutput: AudioOutput { objectName: "deckAudioOutput"; device: App.audioDevice; volume: App.vol }
         onSourceChanged: backend.waveReset()
         onMediaStatusChanged: if (mp.mediaStatus === MediaPlayer.EndOfMedia && !d.preparing && d.wantPlay) { if (d.repeat === 2) { position = 0; play() } else d.next(true) } else if (mp.mediaStatus === MediaPlayer.BufferedMedia) d.fails = 0
         onErrorOccurred: (e, text) => { if (!d.preparing && d.wantPlay && String(source)) d.skip() }
