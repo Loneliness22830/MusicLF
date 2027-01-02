@@ -27,7 +27,7 @@ const I = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
   expand: '<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>',
   minus: '<path d="M5 12h14"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>', volume: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4H4ZM16 9a4.500 4.500 0 0 1 0 6"/>', mute: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4H4ZM16.500 9.800l4.500 4.500M21 9.800l-4.500 4.500"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>', filter: '<path d="M4 6h16l-6 7v5l-4 2v-7z"/>', sort: '<path d="M4 7h12M4 12h8M4 17h4M18 8v10m-3-3 3 3 3-3"/>', headphones: '<path d="M4 13v-2a8 8 0 0116 0v2M4 13h3v6H5a2 2 0 01-2-2v-2a2 2 0 012-2M20 13h-3v6h2a2 2 0 002-2v-2a2 2 0 00-2-2"/>', volume: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4H4ZM16 9a4.500 4.500 0 0 1 0 6"/>', mute: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4H4ZM16.500 9.800l4.500 4.500M21 9.800l-4.500 4.500"/>',
   scissors: '<circle cx="6" cy="7" r="2.700"/><circle cx="6" cy="17" r="2.700"/><path d="M8.300 8.500 20 17M8.300 15.500 20 7"/>',
   alert: '<path d="M12 4 2.800 19.500h18.400L12 4ZM12 10v4.500m0 2.700v.1"/>', lock: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>', film: '<rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M8 5v14M16 5v14M3.500 12h17"/>'
 }

@@ -7,6 +7,38 @@ Window {
     id: root
     property var tipOwner: null
     property bool locked: App.info.pin
+    readonly property bool playerFocusActive: App.playerFocus
+    property int beforeFullscreen: Window.Windowed
+    // Let hidden ListViews cancel pending delegate incubation before releasing
+    // the page. A tray toggle during a fresh playlist load is safe and cheap.
+    property bool pageRetained: backend.shown
+    Timer { id: releasePage; interval:100; onTriggered: if(!backend.shown)root.pageRetained=false }
+    function enterFullscreen(player) {
+        if (locked || !backend.shown || setup.active || news.active || upd.active) return
+        if (visibility !== Window.FullScreen) {
+            beforeFullscreen = visibility === Window.Maximized ? Window.Maximized : Window.Windowed
+            if (beforeFullscreen === Window.Maximized)
+                App.setPref("geom",Object.assign({},App.pref("geom",{}),{max:true}))
+            else
+                App.setPref("geom",{x:root.x,y:root.y,width:root.width,height:root.height,max:false})
+        }
+        App.playerFocus = player && App.page === "player"
+        visibility = Window.FullScreen
+    }
+    function exitFullscreen() {
+        App.playerFocus = false
+        if (visibility === Window.FullScreen || visibility === Window.Minimized)
+            visibility = beforeFullscreen
+    }
+    function fullscreenToggle() {
+        if (visibility === Window.FullScreen) exitFullscreen()
+        else enterFullscreen(App.page === "player")
+    }
+    onLockedChanged: if (locked && App.playerFocus) exitFullscreen()
+    onVisibilityChanged: {
+        if (App.playerFocus && root.visibility !== Window.FullScreen && root.visibility !== Window.Minimized && root.visibility !== Window.Hidden)
+            App.playerFocus = false
+    }
     readonly property bool foreground: backend.shown && visibility !== Window.Minimized && visibility !== Window.Hidden
     onForegroundChanged: App.foreground = foreground
     readonly property bool animationActive: foreground && active
@@ -20,12 +52,13 @@ Window {
     onClosing: e => { e.accepted = false; backend.hideWindow() }
 
     Rectangle { anchors.fill: parent; visible: App.page === "standby" && Theme.nav === "float"; color: Theme.night }
-    Loader { anchors.fill: parent; active: backend.shown && App.page !== "standby" && !root.locked; source: "Backdrop.qml" }
+    Loader { anchors.fill: parent; active: backend.shown && App.page !== "standby" && !root.locked && !App.playerFocus; source: "Backdrop.qml" }
 
     Loader {
         id: pages
-        anchors { fill: parent; leftMargin: Theme.navLeft; topMargin: Theme.navTop }
-        active: !root.locked && backend.shown      // вікно сховане в трей — сторінка не тримається в пам'яті
+        anchors { fill: parent; leftMargin: App.playerFocus ? 0 : Theme.navLeft; topMargin: App.playerFocus ? 0 : Theme.navTop }
+        active: !root.locked && root.pageRetained
+        visible: backend.shown      // immediately hidden, released after pending delegates cancel
         source: App.ready[App.page] || "Soon.qml"
         property int lastTab: -1
         transform: pageMotion.offset
@@ -39,8 +72,8 @@ Window {
     }
 
     // меню: смуга, плитки чи панель ліворуч — або рядок угорі
-    Loader { active: backend.shown && !root.locked && Theme.nav !== "top"; height: parent.height; z: 20; sourceComponent: Rail { height: root.height } }
-    Loader { active: backend.shown && !root.locked && Theme.nav === "top"; width: parent.width; z: 20; sourceComponent: TopNav { width: root.width } }
+    Loader { objectName: "mainRail"; active: backend.shown && !root.locked && !App.playerFocus && Theme.nav !== "top"; height: parent.height; z: 20; sourceComponent: Rail { height: root.height } }
+    Loader { objectName: "mainTopNav"; active: backend.shown && !root.locked && !App.playerFocus && Theme.nav === "top"; width: parent.width; z: 20; sourceComponent: TopNav { width: root.width } }
 
     Loader { id: news; anchors.fill: parent; active: !root.locked && !setup.on && !upd.on && backend.shown && App.info.news.length > 0 && !done; property bool done: false; source: "News.qml"; z: 45; focus: active; onLoaded: item.forceActiveFocus() }
     Connections { target: news.item; function onGone() { news.done = true } }
@@ -62,6 +95,9 @@ Window {
     Loader { id: deck; active: false; source: "Deck.qml"; onLoaded: App.deck = item }
     Connections {
         target: App
+        function onTogglePlayerFocus() { if (App.playerFocus) root.exitFullscreen(); else root.enterFullscreen(true) }
+        function onClosePlayerFocus() { if (App.playerFocus) root.exitFullscreen() }
+        function onPageChanged() { if (App.playerFocus && App.page !== "player") root.exitFullscreen() }
         function onPlaySong(url) { if (App.deck) App.deck.pause(); sound.active = true; sound.item.toggle(url) }
         function onPlayList(list, at, key) { App.stopSounds(); App.pauseVideos(); deck.active = true; deck.item.start(list, at, key) }
         function onStopSounds() { if (sound.item) sound.item.stop() }
@@ -70,6 +106,10 @@ Window {
     }
     Connections {
         target: backend
+        function onShownChanged() {
+            if (backend.shown) {releasePage.stop();root.pageRetained=true}
+            else {if(App.playerFocus)App.playerFocus=false;releasePage.restart()}
+        }
         function onAnswer(id, json) { App.answered(id, json) }
         function onOpenPage(k) { if (App.info.pages.some(x => x.key === k)) App.go(k) }
         function onEngineReady() { App.refresh() }
@@ -168,8 +208,8 @@ Window {
     Shortcut { sequence: "Media Next"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("next") < 0; onActivated: root.mediaCommand("next"); autoRepeat: false }
     Shortcut { sequence: "Media Previous"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("prev") < 0; onActivated: root.mediaCommand("prev"); autoRepeat: false }
     Shortcut { sequence: "Media Stop"; enabled: root.mediaActive && backend.registeredMediaKeys.indexOf("stop") < 0; onActivated: root.mediaCommand("stop"); autoRepeat: false }
-    Shortcut { sequence: "Alt+Left"; onActivated: App.back() }
-    Shortcut { sequence: "F11"; onActivated: root.visibility = root.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
-    Shortcut { sequence: "Escape"; enabled: root.visibility === Window.FullScreen; onActivated: root.visibility = Window.Windowed }
+    Shortcut { sequence: "Alt+Left"; enabled: !App.playerFocus; onActivated: App.back() }
+    Shortcut { sequence: "F11"; onActivated: root.fullscreenToggle(); autoRepeat: false }
+    Shortcut { sequence: "Escape"; enabled: root.visibility === Window.FullScreen; onActivated: root.exitFullscreen(); autoRepeat: false }
     Component.onCompleted: { App.visualActive = animationActive; const p = App.info.memory ? App.pref("page", App.info.start) : App.info.start; App.page = App.info.pages.some(x => x.key === p) ? p : App.info.pages[0].key }
 }

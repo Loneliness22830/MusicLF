@@ -14,8 +14,9 @@ Item {
     readonly property bool wide: probe.width <= width - brand.width - tail.width - 60
     readonly property bool bad: { const b = st.bad || {}; return Object.keys(b).some(k => b[k]) }
     property real now: Date.now()
-    function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }) }
+    function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }, nav) }
     Component.onCompleted: load()
+    Component.onDestruction: App.cancelCalls(nav)
     Timer { interval: 15000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: nav.load() }
     Timer { interval: 1000; running: App.foreground && nav.lines; repeat: true; onTriggered: nav.now = Date.now() }
     Connections { target: App; function onPageChanged() { nav.load(); nav.sys = false } function onRefresh() { nav.load() } }

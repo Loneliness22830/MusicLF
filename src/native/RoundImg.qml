@@ -12,7 +12,7 @@ Item {
     property bool soft: false      // розмита — як тло картки
     property real decodeSide: 0   // fixed geometry for auto-aspect previews
     readonly property bool ready: im.status === Image.Ready
-    readonly property bool effect: r.visible && r.ready && !Theme.lite && !(Theme.eco && (r.soft || Math.max(width,height)<=64)) && (r.radius>0 || r.soft)
+    readonly property bool effect: r.visible && r.ready && GraphicsInfo.api !== GraphicsInfo.Software && !Theme.lite && !(Theme.eco && (r.soft || Math.max(width,height)<=64)) && (r.radius>0 || r.soft)
     readonly property real ratio: im.implicitWidth ? im.implicitHeight / im.implicitWidth : 1
     readonly property bool wide: im.implicitWidth > im.implicitHeight
     Loader {

@@ -297,7 +297,7 @@ def _check():
         engine, br = QQmlApplicationEngine(), B.Bridge()
         engine.rootContext().setContextProperty("backend", br)
         engine.addImportPath(str(HERE))
-        for f in ("Main", "Rail", "TopNav", "SysBox", "Logo", "Backdrop", "Card", "LookCard", "Cities", "Lyrics", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "Deck", "SoundLab", "History", "Notes", "Moderator", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
+        for f in ("Main", "Rail", "TopNav", "SysBox", "Logo", "Backdrop", "Card", "LookCard", "Cities", "Lyrics", "Standby", "Globe", "Crown", "Beams", "Queue", "Today", "New", "Batch", "Files", "Player", "PlayerFocus", "Deck", "SoundLab", "History", "Notes", "Moderator", "Stats", "Ads", "Settings", "Knob", "Extra", "News", "Update", "Setup", "Soon", "Lock", "Sound", "Video"):
             c = QQmlComponent(engine, QUrl.fromLocalFile(str(HERE / f"{f}.qml")))
             if not c.isReady():
                 out.append(c.errorString().strip())
@@ -463,9 +463,18 @@ def main():
         win.requestActivate()
 
     def hide():
-        save_geom()
+        # Hide before leaving focus. Otherwise the regular list and rail can
+        # start incubating delegates immediately before being destroyed again.
+        focused = bool(win.property("playerFocusActive"))
+        was_maximized = focused and win.property("beforeFullscreen") == win.Visibility.Maximized.value
+        if not focused:
+            save_geom()
         win.hide()
         br.set_shown(False)
+        if focused:
+            # Pre-fullscreen geometry was saved by QML; set state while
+            # hidden so reopening does not flash an extra normal window.
+            win.setWindowState(Qt.WindowState.WindowMaximized if was_maximized else Qt.WindowState.WindowNoState)
         QTimer.singleShot(1200, lambda: None if br.shown else (win.releaseResources(), engine.collectGarbage(), engine.trimComponentCache(), _trim()))
         if has_tray and not br.pref("tray_hint"):
             br.setPref("tray_hint", "1")

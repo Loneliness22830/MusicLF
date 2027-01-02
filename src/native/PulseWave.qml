@@ -6,10 +6,11 @@ Loader {
     id: wave
     property bool hollow: false
     property bool preview: false
+    property bool ambient: false
     property bool reactive: false
     property bool playing: reactive
     objectName: reactive ? "musicPulseWave" : ""
-    active: visible && (preview || (Theme.pulse && !Theme.lite)) && width > 1 && height > 1
+    active: visible && (preview || ((Theme.pulse || ambient) && !Theme.lite)) && width > 1 && height > 1
     sourceComponent: Item {
         id: surface
         objectName: "pulseWaveSurface"

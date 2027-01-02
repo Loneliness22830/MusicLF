@@ -7,6 +7,9 @@ Item {
     property var track: null
     property var dk: null
     property bool big: false
+    property bool immersive: false
+    property bool centerLyrics: false
+    readonly property bool ownTransport: big && !immersive
     signal grow()
     signal hide()
 
@@ -16,8 +19,10 @@ Item {
         brut: {px: 34, w: Theme.hw, caps: true, plate: true, gap: 6}, orbit: {px: 27, w: 300, on: 400, line: true, gap: 16}, neon: {px: 27, w: 400, on: 600, glow: true, gap: 14},
         ocean: {px: 27, w: 700, gap: 14}, dusk: {px: 27, w: 700, gap: 14}, glass: {px: 26, w: 600, on: 700, gap: 14, pane: true}, space: {px: 27, w: 700, gap: 14, cover: true},
         telegram: {px: 20, w: 400, on: 500, bubble: true, gap: 8}, future: {px: 25, w: 400, on: 500, gap: 18, mid: true}, classic: {px: 25, w: 600, on: 700, bar: true, gap: 14}})
-    readonly property var kind: kinds[look] || kinds.classic
-    readonly property int px: Math.round(kind.px * (big ? 1.45 : width < 560 ? .82 : 1))
+    readonly property var kind: immersive
+        ? ({px: 30, w: 600, on: 700, gap: centerLyrics ? 20 : 14, mid: centerLyrics})
+        : kinds[look] || kinds.classic
+    readonly property int px: Math.round(kind.px * (immersive ? (centerLyrics ? Math.max(1.06, Math.min(1.8, Math.min(width/720,height/370))) : width < 560 ? .83 : 1.05) : big ? 1.45 : width < 560 ? .82 : 1))
     readonly property string face: look === "brut" ? Theme.head : Theme.font
 
     // ---- дані ----
@@ -31,11 +36,12 @@ Item {
     function load(op, extra) {
         if (!track) { st = "idle"; d = null; lines = []; return }
         const me = ly, p = track.p; if (op !== "pick" && op !== "own") { st = "wait"; if (op !== "find") { d = null; lines = [] } }
-        App.call("ly", Object.assign({op: op || "words", p: p}, extra || {}), r => { if (!me || !me.track || me.track.p !== p || r.st === "skip") return; if (!r.ok) { if (st === "wait") st = "offline"; return } d = r; shift = r.shift || 0; lines = r.lines || []; edit = false; more = false; at = -2; st = r.st; free = false; seek(true) })
+        App.call("ly", Object.assign({op: op || "words", p: p}, extra || {}), r => { if (!me || !me.track || me.track.p !== p || r.st === "skip") return; if (!r.ok) { if (st === "wait") st = "offline"; return } d = r; shift = r.shift || 0; lines = r.lines || []; edit = false; more = false; at = -2; st = r.st; free = false; seek(true) }, ly)
     }
     onTrackChanged: { edit = false; more = false; wait.restart() }
     Timer { id: wait; interval: 250; onTriggered: ly.load() }       // швидко гортають пісні — зайвого не питаємо
-    Component.onCompleted: load()
+    Component.onCompleted: { wait.stop(); load() }
+    Component.onDestruction: App.cancelCalls(ly)
     function nudge(v) { shift = v === 0 ? 0 : Math.round((shift + v) * 100) / 100; if (track) App.call("ly", {op: "shift", p: track.p, v: shift}); seek(false) }
 
     // ---- час ----
@@ -71,22 +77,22 @@ Item {
     NumberAnimation { id: glide; target: list; property: "contentY"; duration: 480; easing.type: Easing.OutCubic }
     Timer { id: back; interval: 5000; onTriggered: { ly.free = false; ly.follow(false) } }
     Timer { id: fit; interval: 0; onTriggered: ly.follow(true) }
-    onBigChanged: fit.restart(); onWidthChanged: fit.restart(); onHeightChanged: fit.restart()
+    onBigChanged: fit.restart(); onCenterLyricsChanged: fit.restart(); onWidthChanged: fit.restart(); onHeightChanged: fit.restart()
 
     // ---- тло ----
-    Card { anchors.fill: parent; radius: Theme.r(16) }
-    Item { anchors { fill: parent; margins: 1 } visible: !Theme.invert && !Theme.lite; opacity: Theme.dark ? (ly.kind.cover ? .5 : .3) : .2
+    Card { anchors.fill: parent; visible: !ly.immersive; radius: Theme.r(16) }
+    Item { anchors { fill: parent; margins: 1 } visible: !ly.immersive && !Theme.invert && !Theme.lite; opacity: Theme.dark ? (ly.kind.cover ? .5 : .3) : .2
         RoundImg { anchors.fill: parent; radius: Theme.r(15); soft: true; source: ly.dk ? ly.dk.currentCover : ""; visible: !!ly.dk && !!ly.dk.currentCover } }
-    Rectangle { anchors { fill: parent; margins: 1 } visible: !Theme.invert; radius: Theme.r(15); gradient: Gradient { GradientStop { position: 0; color: Theme.a(Theme.card, .25) } GradientStop { position: 1; color: Theme.a(Theme.card, Theme.dark ? .8 : .55) } } }
+    Rectangle { anchors { fill: parent; margins: 1 } visible: !ly.immersive && !Theme.invert; radius: Theme.r(15); gradient: Gradient { GradientStop { position: 0; color: Theme.a(Theme.card, .25) } GradientStop { position: 1; color: Theme.a(Theme.card, Theme.dark ? .8 : .55) } } }
 
     // ---- шапка ----
     Item {
         id: hd
-        x: 22; y: 9; width: parent.width - 36; height: 42
+        x: 22; y: 9; width: parent.width - 44; height: 42
         Row { height: parent.height; spacing: 10; width: parent.width - tools.width - 12; clip: true
-            Rectangle { visible: ly.big; width: 36; height: 36; radius: Theme.r(8); color: Theme.box; RoundImg { anchors.fill: parent; radius: Theme.r(8); source: ly.dk ? ly.dk.currentCover : "" } }
-            Column { anchors.verticalCenter: parent.verticalCenter; width: parent.width - (ly.big ? 46 : 0)
-                Txt { width: parent.width; text: ly.big && ly.track ? ly.track.t : "Текст"; font.pixelSize: Theme.px(20, 16); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
+            Rectangle { visible: ly.big && !ly.immersive; width: 36; height: 36; radius: Theme.r(8); color: Theme.box; RoundImg { anchors.fill: parent; radius: Theme.r(8); source: ly.dk ? ly.dk.currentCover : "" } }
+            Column { anchors.verticalCenter: parent.verticalCenter; width: parent.width - (ly.big && !ly.immersive ? 46 : 0)
+                Txt { width: parent.width; text: ly.big && ly.track && !ly.immersive ? ly.track.t : ly.immersive ? "Слова пісні" : "Текст"; font.pixelSize: Theme.px(20, 16); font.family: Theme.head; font.weight: Theme.hw; font.capitalization: Theme.hcaps; font.wordSpacing: Theme.ws }
                 Txt { width: parent.width; visible: !!text; font.pixelSize: 12; color: ly.d && ly.d.loose ? Theme.warnInk : Theme.muted
                     text: !ly.d || ly.st !== "text" ? "" : ly.d.own ? "Твій текст" : (ly.d.loose ? "Інша версія пісні, час може розходитись" : ly.d.a + " — " + ly.d.t + (ly.d.fit ? " · час підігнано під швидкість" : "")) } } }
         Row { id: tools; anchors.right: parent.right; height: parent.height; spacing: 4
@@ -97,17 +103,19 @@ Item {
                 Btn { icon: "plus"; kind: "ghost"; implicitWidth: 28; implicitHeight: 30; tip: "Текст відстає? Показувати на 0,25 с раніше"; onClicked: ly.nudge(-.25) } }
             Btn { visible: !!ly.track && ly.st !== "wait" && ly.st !== "gone"; icon: "search"; kind: ly.more ? "acc" : "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: "Інший варіант тексту"; onClicked: { ly.more = !ly.more; ly.edit = false } }
             Btn { visible: !!ly.track && ly.st !== "wait" && ly.st !== "gone"; icon: "pen"; kind: ly.edit ? "acc" : "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: "Вставити чи поправити текст"
-                onClicked: { if (ly.edit) { ly.edit = false; return } const me = ly, p = ly.track.p; App.call("ly", {op: "raw", p: p}, r => { if (me && me.track && me.track.p === p) { ly.more = false; ly.edit = true; own.text = r.text } }) } }
-            Btn { icon: ly.big ? "minus" : "expand"; kind: "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: ly.big ? "Зменшити (Esc)" : "На всю вкладку"; onClicked: ly.grow() }
-            Btn { icon: "close"; kind: "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: "Сховати текст (T)"; onClicked: ly.hide() } }
+                onClicked: { if (ly.edit) { ly.edit = false; return } const me = ly, p = ly.track.p; App.call("ly", {op: "raw", p: p}, r => { if (me && me.track && me.track.p === p) { ly.more = false; ly.edit = true; own.text = r.text } }, ly) } }
+            Btn { visible: !ly.immersive; icon: ly.big ? "minus" : "expand"; kind: "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: ly.big ? "Зменшити (Esc)" : "На всю вкладку"; onClicked: ly.grow() }
+            Btn { visible: !ly.immersive; icon: "close"; kind: "ghost"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; tip: "Сховати текст (T)"; onClicked: ly.hide() } }
     }
 
     // ---- рядки ----
     Item {
         id: stage
-        x: ly.kind.mid ? 40 : 28; y: hd.y + hd.height + 8; width: Math.min(parent.width - x * 2, ly.big ? 1200 : 900); height: parent.height - y - (ly.big ? 74 : 14); visible: ly.st === "text" && !ly.edit && !ly.more
-        Component.onCompleted: if (ly.kind.mid) x = Qt.binding(() => (parent.width - width) / 2)
-        layer.enabled: !Theme.lite; layer.effect: MultiEffect { maskEnabled: true; maskSource: fade; maskThresholdMin: .5; maskSpreadAtMin: 1 }
+        x: ly.kind.mid ? (parent.width - width) / 2 : 28
+        y: hd.y + hd.height + 8
+        width: Math.max(0,Math.min(parent.width - 56, ly.immersive && ly.centerLyrics ? 1340 : ly.big ? 1200 : 900))
+        height: Math.max(0,parent.height - y - (ly.ownTransport ? 74 : 14)); visible: ly.st === "text" && !ly.edit && !ly.more
+        layer.enabled: !Theme.lite && !ly.immersive; layer.effect: MultiEffect { maskEnabled: true; maskSource: fade; maskThresholdMin: .5; maskSpreadAtMin: 1 }
         ListView {
             id: list
             anchors.fill: parent; clip: true; boundsBehavior: Flickable.StopAtBounds; model: ly.lines; spacing: ly.kind.gap; cacheBuffer: 1200
@@ -126,7 +134,7 @@ Item {
                 readonly property color ink: !ly.sync ? Theme.text : k.plate && on ? Theme.on : k.bubble && on ? Theme.on : on ? (k.glow ? (Theme.dark ? "#ffffff" : Theme.link) : Theme.text) : lh.hovered ? Theme.text : Theme.mix(Theme.muted, Theme.text, .3)
                 width: list.width; height: gap ? (on || !ly.sync ? 34 : ly.sync ? 22 : 12) : tx.height + (pad ? 14 : 0)
                 Behavior on height { enabled: Theme.motion; NumberAnimation { duration: 200 } }
-                opacity: !ly.sync || on || lh.hovered || ly.free ? 1 : past ? .76 : Math.max(.74, 1 - (index - ly.at) * .05)
+                opacity: !ly.sync || on || lh.hovered || ly.free ? 1 : ly.immersive ? (past ? .45 : Math.max(.36,.70-(index-ly.at)*.065)) : past ? .76 : Math.max(.74, 1 - (index - ly.at) * .05)
                 Behavior on opacity { enabled: Theme.motion; NumberAnimation { duration: 260 } }
                 // плашка: лайм у «Бруталізмі», бульбашка в «Telegram», скло у «Склі»
                 Rectangle { visible: !ln.gap && !!(ln.k.plate || ln.k.bubble || ln.k.pane) && (ln.on || !!ln.k.bubble); width: Math.min(ln.width, tx.contentWidth + ln.pad * 2); height: tx.height + 12; radius: ln.k.plate ? 0 : Theme.r(ln.k.bubble ? 15 : 13)
@@ -135,7 +143,7 @@ Item {
                 Rectangle { visible: !!ln.k.bar && !ln.gap; width: 4; radius: 2; height: ln.on ? tx.height : 0; anchors.verticalCenter: tx.verticalCenter; color: Theme.accent; Behavior on height { enabled: Theme.motion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
                 Text { id: tx
                     visible: !ln.gap; x: ln.pad; y: ln.pad ? 6 : 0; width: ln.width - ln.pad * 2 - (ln.mid || ln.pad ? 0 : 20); text: ln.modelData[1]; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                    font.family: ly.face; font.pixelSize: ly.sync ? ly.px : Math.round(ly.px * .72); font.weight: ln.on && ln.k.on ? ln.k.on : ln.k.w; font.capitalization: ln.k.caps ? Font.AllUppercase : Font.MixedCase; font.wordSpacing: ln.k.caps ? 3 : 0
+                    font.family: ly.face; font.pixelSize: ly.sync ? ly.px : Math.round(ly.px * (ly.immersive ? .84 : .72)); font.weight: ln.on && ln.k.on ? ln.k.on : ln.k.w; font.capitalization: ln.k.caps ? Font.AllUppercase : Font.MixedCase; font.wordSpacing: ln.k.caps ? 3 : 0
                     horizontalAlignment: ln.mid ? Text.AlignHCenter : Text.AlignLeft; lineHeight: ln.k.caps ? .98 : 1.12; color: ln.ink
                     transformOrigin: ln.mid ? Item.Center : Item.Left; scale: ln.on && !ln.pad && Theme.motion ? 1.03 : 1
                     Behavior on scale { enabled: Theme.motion; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } Behavior on color { enabled: Theme.motion; ColorAnimation { duration: 220 } }
@@ -153,10 +161,10 @@ Item {
     }
     Item { id: fade; width: stage.width; height: stage.height; visible: false; layer.enabled: true
         Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: .09; color: "white" } GradientStop { position: .86; color: "white" } GradientStop { position: 1; color: "transparent" } } } }
-    Btn { visible: ly.free && stage.visible; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: ly.big ? 84 : 18 } icon: "note"; kind: "acc"; text: "До пісні"; onClicked: { ly.free = false; back.stop(); ly.follow(false) } }
+    Btn { visible: ly.free && stage.visible; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: ly.ownTransport ? 84 : 18 } icon: "note"; kind: "acc"; text: "До пісні"; onClicked: { ly.free = false; back.stop(); ly.follow(false) } }
 
     // ---- на всю вкладку: керування внизу ----
-    Row { visible: ly.big; x: 28; anchors { bottom: parent.bottom; bottomMargin: 18 } width: parent.width - 56; spacing: 8; height: 38
+    Row { visible: ly.ownTransport; x: 28; anchors { bottom: parent.bottom; bottomMargin: 18 } width: parent.width - 56; spacing: 8; height: 38
         Btn { icon: "prev"; kind: "ghost"; implicitWidth: 36; implicitHeight: 36; onClicked: ly.dk.prev() }
         Btn { icon: ly.dk && ly.dk.playing ? "pause" : "play"; kind: "acc"; implicitWidth: 40; implicitHeight: 36; onClicked: ly.dk.toggle() }
         Btn { icon: "next"; kind: "ghost"; implicitWidth: 36; implicitHeight: 36; onClicked: ly.dk.next(false) }

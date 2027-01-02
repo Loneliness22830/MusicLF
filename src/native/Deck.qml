@@ -31,7 +31,7 @@ Item {
     readonly property var track: at >= 0 && order[at] !== undefined ? list[order[at]] : null
     readonly property bool playing: mp.playing
     readonly property bool activePlay: preparing ? wantPlay : playing
-    readonly property bool waveVisible: ((App.page === "player" && Theme.pulse) || App.page === "standby") && App.visualActive && !App.info.pin && Theme.motion && !Theme.lite
+    readonly property bool waveVisible: ((App.page === "player" && (App.playerFocus ? App.playerFocusLayout === "cover" : Theme.pulse)) || App.page === "standby") && App.visualActive && !App.info.pin && Theme.motion && !Theme.lite
     readonly property bool waveRunning: waveVisible && playing
     function configureWave() { if (mp && typeof mp.audioBufferOutput !== "undefined") mp.audioBufferOutput = waveRunning ? backend.waveOutput() : null }
     onWaveVisibleChanged: configureWave()

@@ -13,19 +13,41 @@ Item {
     property var coverCache: ({})
     property bool coverBusy: false
     property int coverEpoch: 0
+    readonly property bool currentPage: App.page === "player" && backend.shown
+    readonly property bool normalView: currentPage && !App.playerFocus
+    property real normalScroll: 0
+    property bool restoringScroll: false
+    onNormalViewChanged: {
+        if(normalView){restoringScroll=true;restoreScroll.restart()}
+        else {restoreScroll.stop();restoringScroll=false}
+    }
+    Timer {
+        id:restoreScroll;interval:1
+        onTriggered:{
+            if(p.normalView && list){
+                list.forceLayout()
+                list.contentY=Math.max(0,Math.min(p.normalScroll,list.contentHeight-list.height))
+            }
+            p.restoringScroll=false
+        }
+    }
+    readonly property var activeList: !currentPage ? null : App.playerFocus ? (focusView.item ? focusView.item.trackList : null) : list
+    readonly property real activeRowHeight: App.playerFocus ? 60 : 54
+    onActiveListChanged: if (activeList) requestCovers(1)
     readonly property string activeCover: dk ? dk.currentCover : ""
     function coverFor(t) {
         return t ? (coverCache[t.p] !== undefined ? coverCache[t.p] : t.c || "") : ""
     }
     function requestCovers(delay) {
-        if (!list || !App.visualActive || !list.visible || coverBusy) return
+        if (!activeList || !App.visualActive || !activeList.visible || coverBusy) return
         coverTimer.interval=delay || 100
         coverTimer.restart()
     }
     function visibleCovers() {
-        if (!App.visualActive || !list.visible || coverBusy || !view.length) return
-        const y=Math.max(0,list.contentY-list.originY), i=Math.max(0,Math.floor(y/54)-2)
-        const end=Math.min(view.length,i+Math.ceil(list.height/54)+6)
+        const lv=activeList, row=activeRowHeight
+        if (!App.visualActive || !lv || !lv.visible || coverBusy || !view.length) return
+        const y=Math.max(0,lv.contentY-lv.originY), i=Math.max(0,Math.floor(y/row)-2)
+        const end=Math.min(view.length,i+Math.ceil(lv.height/row)+6)
         const todo=[]
         for(let k=i;k<end && todo.length<32;k++){
             const x=view[k]
@@ -38,8 +60,8 @@ Item {
             if (!p) return
             coverBusy=false
             if(epoch===coverEpoch && r.ok) coverCache=Object.assign({},coverCache,r.covers || {})
-            if(App.visualActive && list.visible && (r.ok || epoch!==coverEpoch))requestCovers(epoch!==coverEpoch?100:r.pending && r.pending.length?620:100)
-        })
+            if(App.visualActive && activeList && activeList.visible && (r.ok || epoch!==coverEpoch))requestCovers(epoch!==coverEpoch?100:r.pending && r.pending.length?620:100)
+        }, p)
     }
     Timer { id: coverTimer; interval:100; onTriggered:p.visibleCovers() }
     Connections { target: App; function onVisualActiveChanged() { if(App.visualActive)p.requestCovers(1);else coverTimer.stop() } }
@@ -56,7 +78,7 @@ Item {
         picks = o; last = i; askAll = false }
     function pickAll() { const o = allOn ? {} : Object.assign({}, picks); if (!allOn) for (const x of view) o[x.p] = true; picks = o; askAll = false }
     function stopPick() { picking = false; picks = ({}); last = -1; askAll = false }
-    function many(op) { const ps = Object.keys(picks); askAll = false; busyCut = "*"; App.call("pl", {op: op, ps: ps, src: src}, r => { busyCut = ""; if (r.items && r.src === src) { stopPick(); take(r) } }) }
+    function many(op) { const ps = Object.keys(picks); askAll = false; busyCut = "*"; App.call("pl", {op: op, ps: ps, src: src}, r => { busyCut = ""; if (r.items && r.src === src) { stopPick(); take(r) } }, p) }
     property int cuts: 0               // скільки пісень у папці «Для монтажу»
     property bool words: App.pref("pl_words", false)      // показувати текст пісні
     property bool big: false                              // текст на всю вкладку
@@ -65,14 +87,14 @@ Item {
     onLyrChanged: if (!lyr) big = false
     function toggleWords() { words = !words; big = false; App.setPref("pl_words", words); forceActiveFocus() }
     property string busyCut: ""        // яка пісня зараз копіюється
-    function cut(t) { if (!t || busyCut || t.k === "cut") return; busyCut = t.p; App.call("pl", {op: isCut(t) ? "uncut" : "cut", p: t.p, src: src}, r => { busyCut = ""; if (r.items && r.src === src) take(r) }) }
+    function cut(t) { if (!t || busyCut || t.k === "cut") return; busyCut = t.p; App.call("pl", {op: isCut(t) ? "uncut" : "cut", p: t.p, src: src}, r => { busyCut = ""; if (r.items && r.src === src) take(r) }, p) }
     function isCut(t) { const i = items.find(x => x.p === t.p); return i ? i.m : !!t.m }
     readonly property var dk: App.deck
     readonly property var cur: dk ? dk.track : null
     readonly property string key: src + "|" + flt + "|" + sort
     readonly property var sorts: [{k: "list", t: "Як у списку"}, {k: "title", t: "Назва А–Я"}, {k: "artist", t: "Виконавець А–Я"}, {k: "long", t: "Довші спершу"}, {k: "short", t: "Коротші спершу"}, {k: "rev", t: "Навпаки"}]
-    function load() { loaded = false; App.open("pl", {src: src}, r => { if (r.ok && r.src === src) take(r) }) }
-    function take(r) { ++coverEpoch; coverCache=({}); items = r.items; cuts = r.cut || 0; loaded = true; ask = ""; askAll = false; const y = list.contentY; fill(); list.forceLayout(); list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height)); requestCovers(1) }
+    function load() { loaded = false; App.open("pl", {src: src}, r => { if (r.ok && r.src === src) take(r) }, null, p) }
+    function take(r) { ++coverEpoch; coverCache=({}); items = r.items; cuts = r.cut || 0; loaded = true; ask = ""; askAll = false; const lv = activeList, y = lv ? lv.contentY : 0; fill(); if(lv){lv.forceLayout();lv.contentY = Math.max(0, Math.min(y, lv.contentHeight - lv.height))} requestCovers(1) }
     function fill() {
         const f = find.toLowerCase(), c = (a, b) => a.localeCompare(b, "uk")
         let v = items.filter(x => (flt === "all" || (flt === "8d") === x.e8) && (!f || (x.t + " " + x.a + " " + x.s + " " + (x.o || "")).toLowerCase().includes(f)))
@@ -82,16 +104,17 @@ Item {
     }
     function play(i) { const t = view[i]; if (cur && t && cur.u === t.u) dk.toggle(); else if(t) App.playList(view.map(x=>Object.assign({},x,{c:coverFor(x)})), i, key) }
     function sure(t) { return t.k === "cut" ? "Прибрати копію? Сама пісня лишиться" : t.k === "queue" && t.n <= 1 ? "Це єдина пісня поста. Видалити?" : t.k === "done" ? "Прибрати з архіву? У каналі пісня лишиться" : "Видалити в кошик на тиждень?" }
-    onSrcChanged: { stopPick(); list.contentY = 0; App.setPref("pl_src", src); if (up) load() }
+    onSrcChanged: { stopPick(); normalScroll=0; if(activeList)activeList.positionViewAtBeginning(); App.setPref("pl_src", src); if (up) load() }
     onFltChanged: { last = -1; App.setPref("pl_flt", flt); fill() }
     onSortChanged: { last = -1; App.setPref("pl_sort", sort); fill() }
     onFindChanged: { last = -1; searchLater.restart() }
     Timer { id:searchLater; interval:100; onTriggered:p.fill() }
     property bool up: false
     Component.onCompleted: { up = true; load(); forceActiveFocus() }
+    Component.onDestruction: App.cancelCalls(p)
     focus: true
-    Keys.onSpacePressed: if (dk && dk.track) dk.toggle(); else play(0)
-    Keys.onPressed: e => { if (big && e.key === Qt.Key_Escape) { big = false; e.accepted = true; return }
+    Keys.onSpacePressed: e => { if(App.playerFocus){e.accepted=false;return} if (dk && dk.track) dk.toggle(); else play(0) }
+    Keys.onPressed: e => { if(App.playerFocus){e.accepted=false;return} if (big && e.key === Qt.Key_Escape) { big = false; e.accepted = true; return }
         if ((e.key === Qt.Key_T || e.key === 0x0415) && !e.modifiers) { toggleWords(); e.accepted = true; return }
         if (picking && e.key === Qt.Key_Escape) { stopPick(); e.accepted = true; return }
         if ((e.key === Qt.Key_A || e.key === 0x0424) && (e.modifiers & Qt.ControlModifier) && view.length) { picking = true; pickAll(); e.accepted = true; return }
@@ -110,7 +133,7 @@ Item {
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor } TapHandler { id: hit; onTapped: rb.clicked() } Tip { text: rb.tip; shown: rh.hovered } }
 
     Head {
-        visible: !p.big
+        visible: p.normalView && !p.big
         audioReactive: !!p.dk && !!p.cur && p.dk.waveVisible && !p.big
         audioPlaying: !!p.dk && p.dk.waveRunning && !p.big
         x: 34; y: 26; width: parent.width - 68; title: "Плеєр"; sub: "Пробіл — пауза, ← → — перемотати на 5 секунд, Shift + ← → — попередня й наступна, T — текст, M — копія для монтажу"
@@ -124,13 +147,14 @@ Item {
                  : (App.audioPreference ? "Обраний вихід: " : "Системний вихід: ") + App.audioRoute.name + ". Натисни, щоб змінити."
             onPicked: k => { App.setAudioOutput(k); p.forceActiveFocus() }
         }
+        Btn { objectName: "playerFullscreenButton"; icon: "expand"; text: p.width>=1150?"На весь екран":""; implicitHeight: 36; tip: "Повноекранний плеєр (F11)"; onClicked: App.togglePlayerFocus() }
         Btn { icon: "refresh"; implicitHeight: 36; tip: "Оновити список"; onClicked: p.load() }
     }
 
     // ---- що грає ----
     Item {
         id: now
-        visible: !p.big
+        visible: p.normalView && !p.big
         x: 34; y: 108; width: Math.max(270, Math.min(360, parent.width * .28)); height: parent.height - y - 26
         readonly property real art: Math.max(120, Math.min(width - 48, height - 314 - acts.height))
         Card {
@@ -173,7 +197,7 @@ Item {
     // ---- список ----
     Item {
         id: box
-        visible: !p.lyr || p.split
+        visible: p.normalView && (!p.lyr || p.split)
         readonly property real room: parent.width - x - 34
         x: now.x + now.width + 14; y: 108; width: p.split ? Math.round(room * .52) : room; height: now.height
         Card { anchors.fill: parent; radius: Theme.r(16); }
@@ -181,7 +205,7 @@ Item {
             Seg { value: p.src; items: [{k: "queue", t: "Черга"}, {k: "music", t: "Папка"}, {k: "done", t: "Опубліковані"}, {k: "all", t: "Усе"}, {k: "cut", t: p.cuts ? "Для монтажу " + p.cuts : "Для монтажу"}]; onPicked: k => p.src = k }
             Seg { value: p.flt; items: [{k: "all", t: "Усі"}, {k: "no8d", t: "Без 8D"}, {k: "8d", t: "8D"}]; onPicked: k => p.flt = k }
             Drop { value: p.sort; items: p.sorts; tip: "Порядок"; onPicked: k => p.sort = k }
-            Field { icon: "search"; hint: "Пісня чи виконавець"; width: 190; onEdited: t => p.find = t; onAccepted: p.forceActiveFocus() }
+            Field { icon: "search"; hint: "Пісня чи виконавець"; width: 190; text: p.find; onEdited: t => p.find = t; onAccepted: p.forceActiveFocus() }
             Btn { visible: p.src === "cut"; icon: "files"; text: "Відкрити папку"; onClicked: App.call("pl", {op: "cut_open", src: p.src}) }
             Btn { visible: !p.picking && p.view.length > 1; icon: "check"; text: "Вибрати кілька"; tip: "Позначити кілька пісень і скопіювати всі разом"; onClicked: { p.picking = true; p.forceActiveFocus() } }
             Btn { visible: p.picking; text: p.allOn ? "Зняти всі" : "Усі показані"; tip: "Ctrl + A"; onClicked: p.pickAll() }
@@ -194,10 +218,10 @@ Item {
         ListView {
             id: list
             objectName: "playerTrackList"
-            onContentYChanged:p.requestCovers(100)
+            onContentYChanged:{if(p.normalView&&!p.restoringScroll)p.normalScroll=contentY;p.requestCovers(100)}
             onHeightChanged:p.requestCovers(100)
             onVisibleChanged:if(visible)p.requestCovers(100)
-            x: 8; y: hr.y + 5; width: parent.width - 16; height: parent.height - y - 8; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.view; bottomMargin: 6
+            x: 8; y: hr.y + 5; width: parent.width - 16; height: parent.height - y - 8; clip: true; boundsBehavior: Flickable.StopAtBounds; model: p.normalView ? p.view : []; cacheBuffer: 54; bottomMargin: 6
             delegate: Rectangle {
                 id: r
                 required property var modelData; required property int index
@@ -223,7 +247,7 @@ Item {
                     Txt { visible: !r.asked && box.width > 640; anchors.verticalCenter: parent.verticalCenter; text: r.modelData.s; font.pixelSize: 12; color: Theme.muted }
                     Txt { visible: !r.asked; anchors.verticalCenter: parent.verticalCenter; width: 38; horizontalAlignment: Text.AlignRight; text: r.modelData.d ? App.dur(r.modelData.d) : ""; font.pixelSize: 13; color: Theme.muted }
                     Txt { visible: r.asked; anchors.verticalCenter: parent.verticalCenter; text: r.asked ? p.sure(r.modelData) : ""; font.pixelSize: 13; font.weight: 500 }
-                    Btn { visible: r.asked; text: "Так"; kind: "redfill"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const m = r.modelData; p.ask = ""; if (p.dk) p.dk.drop(m.u); App.call("pl", {op: m.k === "cut" ? "uncut" : "trash", p: m.p, src: p.src}, x => { if (x.items) p.take(x) }) } }
+                    Btn { visible: r.asked; text: "Так"; kind: "redfill"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: { const m = r.modelData; p.ask = ""; if (p.dk) p.dk.drop(m.u); App.call("pl", {op: m.k === "cut" ? "uncut" : "trash", p: m.p, src: p.src}, x => { if (x.items) p.take(x) }, p) } }
                     Btn { visible: r.asked; text: "Ні"; kind: "ghost"; implicitHeight: 28; anchors.verticalCenter: parent.verticalCenter; onClicked: p.ask = "" }
                     Tag { visible: p.picking && r.modelData.m && r.modelData.k !== "cut"; text: "Є копія"; anchors.verticalCenter: parent.verticalCenter }
                     Btn { visible: !r.asked && !p.picking && r.modelData.k !== "cut"; implicitWidth: 32; implicitHeight: 32; anchors.verticalCenter: parent.verticalCenter; enabled: !p.busyCut; kind: r.modelData.m ? "acc" : rh.hovered ? "solid" : "ghost"; icon: r.modelData.m ? "check" : "scissors"; tip: r.modelData.m ? "Є в папці «Для монтажу». Натисни, щоб прибрати копію" : "Копія для монтажу: " + (r.modelData.o || r.modelData.t); onClicked: p.cut(r.modelData) }
@@ -237,8 +261,17 @@ Item {
         Spin { visible: !p.loaded; anchors.centerIn: list }
     }
     // ---- текст пісні ----
-    Loader { active: p.lyr; x: p.big ? 34 : p.split ? box.x + box.width + 14 : box.x; y: p.big ? 26 : 108; width: parent.width - x - 34; height: parent.height - y - 26
+    Loader { active: p.normalView && p.lyr; x: p.big ? 34 : p.split ? box.x + box.width + 14 : box.x; y: p.big ? 26 : 108; width: parent.width - x - 34; height: parent.height - y - 26
         sourceComponent: Lyrics { track: p.cur; dk: p.dk; big: p.big; onGrow: { p.big = !p.big; p.forceActiveFocus() } onHide: p.toggleWords() } }
 
-    Connections { target: p.dk; function onTrackChanged() { const i = p.view.findIndex(x => p.cur && x.u === p.cur.u); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) } }
+    Loader {
+        id: focusView
+        objectName: "playerFocusLoader"
+        anchors.fill: parent
+        active: p.currentPage && App.playerFocus
+        sourceComponent: PlayerFocus { host: p }
+        onLoaded: item.forceActiveFocus()
+        onActiveChanged: if(!active && p.normalView){p.forceActiveFocus();p.requestCovers(1)}
+    }
+    Connections { target: p.dk; function onTrackChanged() { const i = p.view.findIndex(x => p.cur && x.u === p.cur.u); if (i >= 0 && p.activeList) p.activeList.positionViewAtIndex(i, ListView.Contain) } }
 }

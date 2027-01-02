@@ -55,6 +55,18 @@ QtObject {
     signal closeVideos()
     signal playList(var list, int at, string key)   // «Плеєр»: грати список із цього місця
     signal pauseVideos()
+    property bool playerFocus: false
+    property string playerFocusLayout: {
+        const key = String(pref("pl_focus_layout", "lyrics"))
+        return ["lyrics","split","cover","list"].includes(key) ? key : "lyrics"
+    }
+    function setPlayerFocusLayout(key) {
+        if (!["lyrics","split","cover","list"].includes(key)) return
+        playerFocusLayout = key
+        setPref("pl_focus_layout", key)
+    }
+    signal togglePlayerFocus()
+    signal closePlayerFocus()
     property var deck: null           // програвач списку (створюється, коли вперше вмикають)
     function hush() { stopSounds(); if (deck) deck.pause() }     // заграло щось інше
     function freeFiles() { stopSounds(); closeVideos(); }   // перед публікацією чи видаленням: Windows не дасть чіпати відкритий файл
@@ -94,7 +106,7 @@ QtObject {
             if (!app.visualActive) return
             const q = Object.values(app.retry); app.retry = ({})
             app.retryDelay=Math.min(5500,Math.round(app.retryDelay*1.5))
-            q.forEach(x => { if (x.visit === app.visit) app.call(x.service, x.data, x.fn) })
+            q.forEach(x => { if (x.visit === app.visit) app.call(x.service, x.data, x.fn, x.scope) })
         }
     }
     function resetRetries(){retry=({});retryT.stop();retryDelay=1200}
@@ -103,14 +115,22 @@ QtObject {
         if (!url) { done(""); return }
         call("media", {op: "prepare", url: String(url), owner: owner || "", nonce: ++mediaSeq}, r => done(r.ok ? r.url || "" : ""))
     }
-    function call(service, data, done) {
-        const d = data || {}, json = JSON.stringify(d), key = service + json, w = {fn: done || null, visit: visit, service: service, data: d, key: key, more: []}
+    function call(service, data, done, scope) {
+        const d = data || {}, json = JSON.stringify(d), key = service + json, w = {fn: done || null, scope: scope || null, visit: visit, service: service, data: d, key: key, more: []}
         if (reads[d.op]) {
             if (flying[key]) { flying[key].more.push(w); return }
             flying[key] = w
         } else flying = {}                   // після дії попередні відповіді можуть бути вже старі — питаємо заново
         const id = String(++seq); waiting[id] = w
         backend.call(id, service, json)
+    }
+    // A hidden/destroyed presentation may still have a request in flight.
+    // Keep its backend result/cache, but never call a dead QML function.
+    function cancelCalls(scope) {
+        if(!scope)return
+        const clear=w=>{if(w && w.scope===scope){w.fn=null;w.scope=null}}
+        for(const w of Object.values(waiting)){clear(w);for(const x of w.more)clear(x)}
+        for(const k of Object.keys(retry))if(retry[k].scope===scope)delete retry[k]
     }
     function answered(id, json) {
         const w = waiting[id]; delete waiting[id]
@@ -134,14 +154,14 @@ QtObject {
         }
     }
     // Відкрити вкладку: спершу те, що було на ній минулого разу (якщо fits згоден), і одразу питаємо свіже
-    function open(service, extra, take, fits) {
+    function open(service, extra, take, fits, scope) {
         const k = kept[service + ((extra || {}).src || "")]
         if (k) {
             const r = JSON.parse(k.json); r.job = null; r.msg = null; r.old = true; delete r.sel; delete r.cw
             if (typeof r.now === "number") r.now += Date.now() - k.t
             if (!fits || fits(r)) take(r)
         }
-        call(service, Object.assign({op: "state"}, extra || {}), take)
+        call(service, Object.assign({op: "state"}, extra || {}), take, scope)
     }
     property Connections hid: Connections { target: backend; function onShownChanged() { if (!backend.shown) { app.kept = ({}); app.resetRetries(); app.visit++ } } }      // у треї пам'ять не займаємо
     function pref(k, d) { const v = backend.pref(k); return v === "" ? d : JSON.parse(v) }

@@ -17,8 +17,9 @@ Item {
     property bool opened: false
     property bool askOff: false
     property var st: ({})
-    function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }) }
+    function load() { App.call("app", {op: "rail"}, r => { if (r.ok) st = r }, rail) }
     Component.onCompleted: load()
+    Component.onDestruction: App.cancelCalls(rail)
     Timer { interval: 15000; running: App.foreground; repeat: true; triggeredOnStart: true; onTriggered: rail.load() }
     Connections { target: App; function onPageChanged() { rail.load() } function onRefresh() { rail.load() } }
 
